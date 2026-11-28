@@ -241,7 +241,8 @@ button:disabled, .btn:disabled { opacity:.55; cursor:not-allowed; }
 .featured-city { font-size:1rem; font-weight:700; color:var(--ink); }
 .featured-country { font-size:.85rem; color:#64748b; }
 .featured-desc { font-size:.9rem; line-height:1.45; margin-top:.35rem !important; }
-.photo-credit { font-size:.75rem; color:#64748b; }
+.featured-credit { font-size:.75rem; color:#64748b; }
+.featured-credit a { color:inherit; }   /* credit link (added by JS) stays grey, not blue */
 
 /* All countries: status line, then two panels (narrow countries | wide cities) */
 .browse-status { color:#475569; margin:.25rem 0 .75rem; }
