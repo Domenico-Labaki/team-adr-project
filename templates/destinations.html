@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% block title %}Browse Destinations: Brom el ARD{% endblock %}
+{% block content %}
+<h1>Browse destinations</h1>
+<p class="hint">Pick a country, then a city. We'll bring the weather, the map and places worth seeing.</p>
+<section>
+    <h2>Featured</h2>
+    <div id="featured-grid" class="featured-grid">
+        {% for destination in featured_destinations %}
+            <a class="featured-card" href="{{ url_for('search',country=destination.country,city=destination.city) }}" data-city="{{destination.city}}" data-country="{{destination.country}}">
+                <div class="featured-image"></div>
+                <h3 class="featured-city">{{destination.city}}</h3>
+                <p class="featured-country">{{destination.country}}</p>
+                {% if destination.description %}
+                    <p class="featured-desc">{{destination.description}}</p>
+                {% endif %}
+                <p class="photo-credit"></p>
+            </a>
+        {% else %}
+            <p class="hint">No featured destinations yet.</p>
+        {% endfor %}
+    </div>
+</section>
+<section>
+    <h2>All countries</h2>
+    <noscript><p class="hint">Browsing countries needs JavaScript. The featured destinations above still work.</p></noscript>
+    <p id="browse-status" class="browse-status" aria-live="polite"></p>
+    <div class="browse">
+        <div class="browse-panel">
+            <label for="country-filter">Filter countries</label>
+            <input type="search" id="country-filter" placeholder="e.g. Japan">
+            <ul id="country-list" class="country-list"></ul>
+        </div>
+        <div class="browse-panel">
+            <h3 id="city-heading">Cities</h3>
+            <ul id="city-list" class="city-list">
+                <li class="hint">Select a country to see its cities.</li>
+            </ul>
+            <button type="button" id="show-more" class="show-more" hidden>Show more cities</button>
+        </div>
+    </div>
+</section>
+{% endblock %}
+{% block page_scripts %}
+  <script id="api-config" type="application/json">{{ public_api_config | tojson }}</script>
+  <script type="module" src="{{ url_for('static', filename='js/destinations.js') }}"></script>
+{% endblock %}

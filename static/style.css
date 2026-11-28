@@ -221,3 +221,64 @@ button:disabled, .btn:disabled { opacity:.55; cursor:not-allowed; }
 .admin-form select { align-self:flex-start; min-width:8rem; }
 /* The Save button keeps its natural width and sits under the fields */
 .admin-form button { align-self:flex-start; margin-top:.8rem; }
+
+/* ---------- Browse destinations page (/destinations) ---------- */
+/* Featured: as many card columns as fit, each at least 200px wide */
+.featured-grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(200px, 1fr)); gap:1rem; }
+/* The whole card is one link: remove the blue underline, stack image + text in a column */
+.featured-card { display:flex; flex-direction:column; gap:.15rem; padding-bottom:.75rem; overflow:hidden;
+                 background:var(--bg); border:1px solid var(--line); border-radius:12px;
+                 color:var(--ink); text-decoration:none; transition:border-color .15s ease; }
+.featured-card:hover { border-color:#9fb3c8; }
+.featured-card:focus-visible { outline-offset:3px; }
+/* Image area: a blue-to-green gradient placeholder until the JS puts a photo in.
+   background-size:cover is ready in case the JS sets a background-image instead of an <img> */
+.featured-image { aspect-ratio:2 / 1; margin-bottom:.5rem; background:linear-gradient(135deg, var(--blue), var(--cedar));
+                  background-size:cover; background-position:center; }
+.featured-image img { width:100%; height:100%; object-fit:cover; display:block; }
+/* Text lines under the image: same side padding, no default gaps */
+.featured-card > h3, .featured-card > p { margin:0; padding:0 .85rem; }
+.featured-city { font-size:1rem; font-weight:700; color:var(--ink); }
+.featured-country { font-size:.85rem; color:#64748b; }
+.featured-desc { font-size:.9rem; line-height:1.45; margin-top:.35rem !important; }
+.photo-credit { font-size:.75rem; color:#64748b; }
+
+/* All countries: status line, then two panels (narrow countries | wide cities) */
+.browse-status { color:#475569; margin:.25rem 0 .75rem; }
+.browse-status:empty { margin:0; }   /* takes no space while there is nothing to say */
+.browse { display:grid; grid-template-columns:minmax(220px, 1fr) 2.4fr; gap:1rem; align-items:start; }
+.browse-panel { background:#fff; border:1px solid var(--line); border-radius:12px; padding:1rem; }
+.browse-panel h3 { margin:0 0 .75rem; color:var(--navy); }
+.browse-panel label { display:block; font-size:.9rem; color:#475569; margin-bottom:.35rem; }
+#country-filter { width:100%; padding:.55rem .7rem; border:1px solid var(--line); border-radius:8px;
+                  font-family:inherit; font-size:1rem; }
+#country-filter:focus { border-color:var(--navy); }
+
+/* Country list: plain rows; long lists scroll inside the panel instead of stretching the page */
+.country-list { list-style:none; padding:0; margin:.75rem 0 0; max-height:22rem; overflow-y:auto; }
+.country-list li { margin:0; }
+.country-list:empty { margin:0; }   /* no extra gap under the filter before the JS fills the list */
+.country-list button, .country-list a { display:block; width:100%; text-align:left; padding:.45rem .6rem;
+       background:none; border:0; border-radius:8px; color:var(--ink); font:inherit; cursor:pointer; text-decoration:none; }
+.country-list button:hover, .country-list a:hover { background:var(--bg); }
+/* Selected country: navy row with white text (JS adds class "selected" and aria-current) */
+.country-list .selected, .country-list [aria-current] { background:var(--navy); color:#fff; font-weight:600; border-radius:8px; }
+.country-list .selected button, .country-list .selected a { color:inherit; }
+
+/* City chips: pill-shaped links that wrap onto new lines */
+.city-list { list-style:none; padding:0; margin:0; display:flex; flex-wrap:wrap; gap:.5rem; }
+.city-list a { display:inline-block; padding:.4rem .9rem; border-radius:999px; background:var(--bg);
+               border:1px solid var(--line); color:var(--ink); text-decoration:none; }
+.city-list a:hover { border-color:var(--navy); color:var(--navy); }
+
+/* Show more: apricot button like the home page's Explore button */
+.show-more { margin-top:1rem; padding:.6rem 1.1rem; border:0; border-radius:8px; background:var(--apricot);
+             color:var(--navy); font:inherit; font-weight:700; cursor:pointer; }
+.show-more:hover { background:var(--apricot-dark); }
+.show-more[hidden] { display:none; }   /* our styles must not cancel the hidden attribute */
+
+/* Phones: panels stack, country list shorter */
+@media (max-width:600px) {
+  .browse { grid-template-columns:1fr; }
+  .country-list { max-height:14rem; }
+}
