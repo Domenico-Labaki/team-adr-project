@@ -126,6 +126,11 @@ body.destination-page .container { max-width:1020px; }
                  padding:.85rem 1.6rem; border-radius:10px; }
 .ticket button:hover { background:var(--apricot-dark); }
 .ticket button:focus-visible { outline:3px solid var(--navy); outline-offset:2px; }
+/* "Not sure where to go? Browse destinations" under the ticket: white on the photo,
+   shadow for readability, underlined link so it is clearly clickable */
+.hero-browse { margin:1rem 0 0; font-size:1rem; color:#fff; text-shadow:0 1px 8px rgba(0,0,0,.5); }
+.hero-browse a { color:#fff; font-weight:700; text-decoration:underline; text-underline-offset:3px; }
+.hero-browse a:hover { color:var(--apricot); }
 
 /* ---------- Footer ---------- */
 .site-footer { text-align:center; padding:1rem 1.2rem; border-top:1px solid var(--line);
