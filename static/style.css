@@ -130,13 +130,21 @@ body.destination-page .container { max-width:1020px; /* Allows the results view 
 .ticket-field label { font-size:.8rem; font-weight:700; color:var(--navy); margin-bottom:.35rem; }
 .ticket-field input { border:0; border-bottom:2px solid var(--line); padding:.35rem 0; font-size:1.2rem;
                       color:var(--ink); background:transparent; }
-.ticket-field input:focus { border-bottom-color:var(--navy); }  /* Week 12: outline no longer removed */
+.ticket-field input:focus { border-bottom-color:var(--navy); }
+/* Ticket fields: instead of the apricot box, focus shows a thicker navy underline
+   (still clearly visible for keyboard users, so focus is never invisible) */
+.ticket-field input:focus-visible { outline:none; border-bottom-color:var(--navy); box-shadow:0 1px 0 var(--navy); }
 .ticket-stub { width:var(--stub); display:flex; align-items:center; justify-content:center;
                border-left:2px dashed var(--line); padding:0 1rem; }
 .ticket button { background:var(--apricot); color:var(--navy); font-weight:700; font-size:1.05rem;
                  padding:.85rem 1.6rem; border-radius:10px; }
 .ticket button:hover { background:var(--apricot-dark); }
 .ticket button:focus-visible { outline:3px solid var(--navy); outline-offset:2px; }
+/* "Not sure where to go? Browse destinations" under the ticket: white on the photo,
+   shadow for readability, underlined link so it is clearly clickable */
+.hero-browse { margin:1rem 0 0; font-size:1rem; color:#fff; text-shadow:0 1px 8px rgba(0,0,0,.5); }
+.hero-browse a { color:#fff; font-weight:700; text-decoration:underline; text-underline-offset:3px; }
+.hero-browse a:hover { color:var(--apricot); }
 
 /* ==========================================================================
    Footer
@@ -190,3 +198,112 @@ button:disabled, .btn:disabled { opacity:.55; cursor:not-allowed; }
 /* Fields with an error get a red border (the error text under them says what is wrong,
    so colour is not the only signal) */
 .auth input[aria-invalid="true"] { border-color:var(--err); }
+
+/* ---------- B13: admin pages ---------- */
+/* Accounts table: full width, no double borders between cells */
+.admin-table { width:100%; border-collapse:collapse; margin-top:1rem; }
+/* Every cell: padding inside, a thin line under each row, text lined up at the top-left */
+.admin-table th, .admin-table td { padding:.65rem .75rem; border-bottom:1px solid var(--line);
+                                   text-align:left; vertical-align:middle; }
+/* Header row: light background and navy bold text so it reads as the column titles */
+.admin-table thead th { background:var(--bg); color:var(--navy); font-weight:700; }
+/* Light highlight on the row under the mouse, so it is easy to follow a row across */
+.admin-table tbody tr:hover { background:#f7f9fb; }
+/* Long emails may break onto a second line instead of pushing the table off the screen */
+.admin-table td:first-child { overflow-wrap:anywhere; }
+/* The forms in the Action cell take no extra space; the button is a bit smaller than page buttons */
+.admin-table form { margin:0; }
+.admin-table button { padding:.4rem .75rem; font-size:.9rem; overflow-wrap:anywhere; }
+
+/* Status badge: a small rounded "pill". The word (Active / Inactive) carries the meaning;
+   the colour is only an extra hint */
+.status { display:inline-block; padding:.15rem .6rem; border-radius:999px; font-size:.85rem; font-weight:600; }
+.status-active { background:#e3f1ea; color:var(--cedar); }   /* green for active */
+.status-inactive { background:#eceff3; color:#5b6470; }      /* grey for inactive */
+
+/* Phones: tighter cells and smaller text so all 4 columns still fit */
+@media (max-width:600px) {
+  .admin-table th, .admin-table td { padding:.5rem .4rem; font-size:.9rem; }
+}
+
+/* Destinations admin: each destination is a white "card" with a soft border */
+.admin-card { background:#fff; border:1px solid var(--line); border-radius:12px; padding:1rem 1.2rem; }
+/* The Featured badge sits in the middle of the heading line, with a small gap after the country */
+.admin-card h2 { margin-top:0; }   /* no extra browser gap above the title inside the card */
+.admin-card h2 .status { vertical-align:middle; margin-left:.4rem; }
+/* The form is one column: label, field, label, field, button, with even gaps between them */
+.admin-form { display:flex; flex-direction:column; gap:.4rem; }
+.admin-form label { font-weight:600; margin-top:.5rem; }
+/* Textarea and select: same look as the login fields; font-family:inherit because the browser
+   would otherwise use its own default font for these two elements */
+.admin-form textarea, .admin-form select { font-family:inherit; font-size:1rem; padding:.55rem .7rem;
+       border:1px solid var(--line); border-radius:8px; }
+/* The description box is tall enough for a paragraph and can only be resized up/down,
+   so the user cannot drag it wider than the card */
+.admin-form textarea { min-height:7rem; resize:vertical; line-height:1.5; }
+/* The select only needs to be as wide as "Yes"/"No", not the whole card */
+.admin-form select { align-self:flex-start; min-width:8rem; }
+/* The Save button keeps its natural width and sits under the fields */
+.admin-form button { align-self:flex-start; margin-top:.8rem; }
+
+/* ---------- Browse destinations page (/destinations) ---------- */
+/* Featured: as many card columns as fit, each at least 200px wide */
+.featured-grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(200px, 1fr)); gap:1rem; }
+/* The whole card is one link: remove the blue underline, stack image + text in a column */
+.featured-card { display:flex; flex-direction:column; gap:.15rem; padding-bottom:.75rem; overflow:hidden;
+                 background:var(--bg); border:1px solid var(--line); border-radius:12px;
+                 color:var(--ink); text-decoration:none; transition:border-color .15s ease; }
+.featured-card:hover { border-color:#9fb3c8; }
+.featured-card:focus-visible { outline-offset:3px; }
+/* Image area: a blue-to-green gradient placeholder until the JS puts a photo in.
+   background-size:cover is ready in case the JS sets a background-image instead of an <img> */
+.featured-image { aspect-ratio:2 / 1; margin-bottom:.5rem; background:linear-gradient(135deg, var(--blue), var(--cedar));
+                  background-size:cover; background-position:center; }
+.featured-image img { width:100%; height:100%; object-fit:cover; display:block; }
+/* Text lines under the image: same side padding, no default gaps */
+.featured-card > h3, .featured-card > p { margin:0; padding:0 .85rem; }
+.featured-city { font-size:1rem; font-weight:700; color:var(--ink); }
+.featured-country { font-size:.85rem; color:#64748b; }
+.featured-desc { font-size:.9rem; line-height:1.45; margin-top:.35rem !important; }
+.featured-credit { font-size:.75rem; color:#64748b; }
+.featured-credit a { color:inherit; }   /* credit link (added by JS) stays grey, not blue */
+
+/* All countries: status line, then two panels (narrow countries | wide cities) */
+.browse-status { color:#475569; margin:.25rem 0 .75rem; }
+.browse-status:empty { margin:0; }   /* takes no space while there is nothing to say */
+.browse { display:grid; grid-template-columns:minmax(220px, 1fr) 2.4fr; gap:1rem; align-items:start; }
+.browse-panel { background:#fff; border:1px solid var(--line); border-radius:12px; padding:1rem; }
+.browse-panel h3 { margin:0 0 .75rem; color:var(--navy); }
+.browse-panel label { display:block; font-size:.9rem; color:#475569; margin-bottom:.35rem; }
+#country-filter { width:100%; padding:.55rem .7rem; border:1px solid var(--line); border-radius:8px;
+                  font-family:inherit; font-size:1rem; }
+#country-filter:focus { border-color:var(--navy); }
+
+/* Country list: plain rows; long lists scroll inside the panel instead of stretching the page */
+.country-list { list-style:none; padding:0; margin:.75rem 0 0; max-height:22rem; overflow-y:auto; }
+.country-list li { margin:0; }
+.country-list:empty { margin:0; }   /* no extra gap under the filter before the JS fills the list */
+.country-list button, .country-list a { display:block; width:100%; text-align:left; padding:.45rem .6rem;
+       background:none; border:0; border-radius:8px; color:var(--ink); font:inherit; cursor:pointer; text-decoration:none; }
+.country-list button:hover, .country-list a:hover { background:var(--bg); }
+/* Selected country: navy row with white text (JS adds class "selected" and aria-current) */
+.country-list .selected, .country-list [aria-current] { background:var(--navy); color:#fff; font-weight:600; border-radius:8px; }
+.country-list .selected button, .country-list .selected a { color:inherit; }
+
+/* City chips: pill-shaped links that wrap onto new lines */
+.city-list { list-style:none; padding:0; margin:0; display:flex; flex-wrap:wrap; gap:.5rem; }
+.city-list a { display:inline-block; padding:.4rem .9rem; border-radius:999px; background:var(--bg);
+               border:1px solid var(--line); color:var(--ink); text-decoration:none; }
+.city-list a:hover { border-color:var(--navy); color:var(--navy); }
+
+/* Show more: apricot button like the home page's Explore button */
+.show-more { margin-top:1rem; padding:.6rem 1.1rem; border:0; border-radius:8px; background:var(--apricot);
+             color:var(--navy); font:inherit; font-weight:700; cursor:pointer; }
+.show-more:hover { background:var(--apricot-dark); }
+.show-more[hidden] { display:none; }   /* our styles must not cancel the hidden attribute */
+
+/* Phones: panels stack, country list shorter */
+@media (max-width:600px) {
+  .browse { grid-template-columns:1fr; }
+  .country-list { max-height:14rem; }
+}
