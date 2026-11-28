@@ -116,7 +116,10 @@ body.destination-page .container { max-width:1020px; }
 .ticket-field label { font-size:.8rem; font-weight:700; color:var(--navy); margin-bottom:.35rem; }
 .ticket-field input { border:0; border-bottom:2px solid var(--line); padding:.35rem 0; font-size:1.2rem;
                       color:var(--ink); background:transparent; }
-.ticket-field input:focus { border-bottom-color:var(--navy); }  /* Week 12: outline no longer removed */
+.ticket-field input:focus { border-bottom-color:var(--navy); }
+/* Ticket fields: instead of the apricot box, focus shows a thicker navy underline
+   (still clearly visible for keyboard users, so focus is never invisible) */
+.ticket-field input:focus-visible { outline:none; border-bottom-color:var(--navy); box-shadow:0 1px 0 var(--navy); }
 .ticket-stub { width:var(--stub); display:flex; align-items:center; justify-content:center;
                border-left:2px dashed var(--line); padding:0 1rem; }
 .ticket button { background:var(--apricot); color:var(--navy); font-weight:700; font-size:1.05rem;
