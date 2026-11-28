@@ -77,6 +77,13 @@ app.config.update(
     WIKIMEDIA_API_URL=os.environ.get(
         "WIKIMEDIA_API_URL", "https://en.wikipedia.org/w/api.php"
     ),
+    COUNTRIESNOW_API_URL=os.environ.get(
+    "COUNTRIESNOW_API_URL", "https://countriesnow.space/api/v0.1/countries"
+    ),
+    UNSPLASH_API_URL=os.environ.get(
+    "UNSPLASH_API_URL", "https://api.unsplash.com/search/photos"
+    ),
+    UNSPLASH_ACCESS_KEY=os.environ.get("UNSPLASH_ACCESS_KEY", ""),
 )
 
 
@@ -432,6 +439,22 @@ def search():
         "results.html", city=city, country=country, public_api_config=public_api_config
     )
 
+@app.route("/destinations", methods=["GET"])
+def destinations_page():
+    featured_destinations = db.session.scalars(
+        db.select(Destination)
+        .where(Destination.is_featured.is_(True))
+        .order_by(Destination.country, Destination.city, Destination.id)
+    ).all()
+    public_api_config = {
+        "countriesNowUrl": app.config["COUNTRIESNOW_API_URL"],
+        "unsplashUrl": app.config["UNSPLASH_API_URL"],
+        "unsplashKey": app.config["UNSPLASH_ACCESS_KEY"],
+        "wikimediaUrl": app.config["WIKIMEDIA_API_URL"],
+    }
+    return render_template(
+        "destinations.html", featured_destinations=featured_destinations, public_api_config=public_api_config,
+    )
 
 @app.route("/api/places")
 def places_api():
