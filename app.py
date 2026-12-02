@@ -456,6 +456,32 @@ def destinations_page():
         "destinations.html", featured_destinations=featured_destinations, public_api_config=public_api_config,
     )
 
+
+@app.route("/api/destination-suggestions", methods=["GET"])
+def destination_suggestions_api():
+    field = request.args.get("field", "")
+    query = request.args.get("q", "").strip()
+    country = request.args.get("country", "").strip()
+
+    if field not in {"country", "city"} or len(query) > 120 or len(country) > 120:
+        abort(400)
+
+    try:
+        suggestions, correction = api_client.destination_suggestions(
+            field, query, country
+        )
+    except api_client.DestinationCatalogUnavailable:
+        response = jsonify(
+            suggestions=[], correction=None, error="Suggestions are unavailable."
+        )
+        response.status_code = 503
+    else:
+        response = jsonify(suggestions=suggestions, correction=correction)
+
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
 @app.route("/api/places")
 def places_api():
     try:
