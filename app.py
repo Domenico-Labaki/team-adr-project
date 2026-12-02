@@ -62,7 +62,7 @@ app.config["ALLOWED_PROVIDERS"] = frozenset(
     if provider.strip()
 )
 
-# Only these public settings are passed to the destination page.
+# Only these public settings are passed to the js pages.
 app.config.update(
     GEOAPIFY_API_KEY=os.environ.get("GEOAPIFY_API_KEY", ""),
     GEOAPIFY_TILE_URL=os.environ.get(
@@ -78,12 +78,16 @@ app.config.update(
         "WIKIMEDIA_API_URL", "https://en.wikipedia.org/w/api.php"
     ),
     COUNTRIESNOW_API_URL=os.environ.get(
-    "COUNTRIESNOW_API_URL", "https://countriesnow.space/api/v0.1/countries"
+        "COUNTRIESNOW_API_URL", "https://countriesnow.space/api/v0.1/countries"
     ),
     UNSPLASH_API_URL=os.environ.get(
-    "UNSPLASH_API_URL", "https://api.unsplash.com/search/photos"
+        "UNSPLASH_API_URL", "https://api.unsplash.com/search/photos"
     ),
     UNSPLASH_ACCESS_KEY=os.environ.get("UNSPLASH_ACCESS_KEY", ""),
+    NUITEE_API_KEY=os.environ.get("NUITEE_API_KEY", ""),
+    NUITEE_API_URL=os.environ.get(
+        "NUITEE_API_URL", "https://api.liteapi.travel/v3.0"
+    ),
 )
 
 
