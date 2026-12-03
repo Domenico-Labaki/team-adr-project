@@ -249,11 +249,24 @@ async function loadPlaces(latitude, longitude, city, country) {
                 card.appendChild(details);
             }
 
+            // NEW: Link to the place details page
+            const detailsLink = document.createElement("a");
+            // Ensure the provider and id are safely encoded for the URL
+            const provider = encodeURIComponent(place.provider || "overpass");
+            const placeId = encodeURIComponent(place.id);
+            const cityQuery = encodeURIComponent(city);
+            detailsLink.href = `/place/${provider}/${placeId}?city=${cityQuery}`;
+            detailsLink.textContent = "View details";
+            detailsLink.className = "details-link";
+            card.appendChild(detailsLink);
+
+            // Keep the OSM link as a secondary external link
             const mapLink = document.createElement("a");
             mapLink.href = place.url;
             mapLink.target = "_blank";
             mapLink.rel = "noopener";
             mapLink.textContent = "View on OpenStreetMap";
+            mapLink.className = "map-link";
             card.appendChild(mapLink);
 
             placeCards.appendChild(card);
