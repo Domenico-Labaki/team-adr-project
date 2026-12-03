@@ -425,3 +425,6 @@ button:disabled, .btn:disabled { opacity:.55; cursor:not-allowed; }
 .save-box a { color:var(--blue); font-weight:600; }
 .save-box form { margin:0; }
 .place-source { font-size:.85rem; color:#64748b; }
+
+/* Favorites: "View details" link inside each card, same side padding as the card text, natural width */
+.card > .btn { margin:0 .6rem .5rem; align-self:flex-start; }
