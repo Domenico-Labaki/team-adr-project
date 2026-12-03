@@ -7,6 +7,7 @@ from collections import OrderedDict
 from threading import Lock
 from time import monotonic
 from urllib import response
+import time  
 
 import requests
 
@@ -232,10 +233,17 @@ def search_places(latitude, longitude):
     return places
 
 
+# Change the top of api_client.py to use Geoapify
+GEOAPIFY_API_KEY = os.environ.get("GEOAPIFY_API_KEY", "")
+GEOAPIFY_PLACES_URL = "https://api.geoapify.com/v2/places"
+
+# ... (keep all the catalog and destination_suggestions code exactly as it is) ...
+
+
 def _fetch_nearby_places(latitude, longitude, radius):
-    # Fixed syntax: removed the invalid '12' from 'out center 12;'
+    """Find named attractions, food, and lodging within 1.2 km using Overpass."""
     query = f"""
-    [out:json][timeout:15];
+    [out:json][timeout:25];
     (
       nwr(around:{radius},{latitude},{longitude})["tourism"~"attraction|museum|viewpoint|gallery|zoo|theme_park"];
       nwr(around:{radius},{latitude},{longitude})["historic"];
@@ -246,37 +254,51 @@ def _fetch_nearby_places(latitude, longitude, radius):
     out center;
     """
 
-    last_exception = None
-    
-    # Try each Overpass server until one works
-    for url in OVERPASS_API_URLS:
-        try:
-            response = requests.post(
-                url,
-                data={"data": query},
-                timeout=(5, 20), # Reduced read timeout to 20s to fail faster
-                headers={"User-Agent": "BromElArd/1.0 (travel discovery app)"},
-            )
-            response.raise_for_status()
-            
-            data = response.json()
-            if not isinstance(data, dict) or not isinstance(data.get("elements"), list):
-                raise requests.RequestException("Overpass returned an unexpected response.")
-            if data.get("remark"):
-                raise requests.RequestException("Overpass could not complete the query.")
-            
-            # If we get here, the request succeeded! Break out of the fallback loop.
-            break 
-            
-        except (requests.RequestException, ValueError) as e:
-            # Log the error to the console, keep track, and try the next URL
-            print(f"Overpass server {url} failed: {e}")
-            last_exception = e
-    else:
-        # If the for loop finishes without breaking, all servers failed.
-        raise requests.RequestException("All Overpass API servers failed.") from last_exception
+    # Try the main server first, then the coffee instance.
+    # We will retry each server a few times before moving on.
+    servers = [
+        "https://overpass-api.de/api/interpreter",
+        "https://overpass.private.coffee/api/interpreter"
+    ]
 
-    # Process the data
+    for url in servers:
+        for attempt in range(3):  # Try each server up to 3 times
+            try:
+                print(f"Trying {url} (Attempt {attempt + 1})...")
+                response = requests.post(
+                    url,
+                    data={"data": query},
+                    timeout=(5, 30),  # 5s connect, 30s read
+                    headers={"User-Agent": "BromElArd/1.0 (travel discovery app)"},
+                )
+                
+                # If the server is busy (502) or times out, we wait and retry
+                if response.status_code == 502 or response.status_code == 503:
+                    print(f"Server {url} is busy. Waiting 3 seconds...")
+                    time.sleep(3)
+                    continue  # Try again
+                
+                response.raise_for_status()
+                data = response.json()
+
+                if not isinstance(data, dict) or not isinstance(data.get("elements"), list):
+                    raise requests.RequestException("Overpass returned an unexpected response.")
+                
+                # If we got here, it worked!
+                return _parse_overpass_data(data)
+
+            except (requests.RequestException, ValueError) as e:
+                print(f"Error with {url}: {e}")
+                if attempt == 2:  # If this was the last try for this server
+                    print(f"Giving up on {url}, moving to next server.")
+                    break  # Break out of the retry loop, go to next server
+                time.sleep(2)  # Wait before retrying
+
+    # If we get here, all servers and retries failed
+    raise requests.RequestException("All Overpass API servers failed after multiple retries.")
+
+def _parse_overpass_data(data):
+    """Helper function to convert Overpass JSON to our place list."""
     places = []
     for element in data["elements"][:12]:
         if not isinstance(element, dict):
@@ -328,5 +350,4 @@ def _fetch_nearby_places(latitude, longitude, radius):
             "lat": latitude_value,
             "lon": longitude_value,
         })
-
     return places
