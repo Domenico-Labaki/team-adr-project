@@ -25,7 +25,7 @@
             {% endif %}
         </header>
         <figure class="place-figure">
-            <div id="place-photo" class="place-photo" data-name="{{ place.name }}" data-context="">
+            <div id="place-photo" class="place-photo" data-name="{{ place.name }}" data-context="{{ city }}">
                 {% if place.photo %}
                 <img class="place-photo-img" src="{{ place.photo }}" alt="Photo of {{ place.name }}" loading="lazy">
                 {% else %}
@@ -121,4 +121,8 @@
         {% endif %}
     </aside>
 </div>
+{% endblock %}
+{% block page_scripts %}
+<script id="api-config" type="application/json">{{ public_api_config | tojson }}</script>
+<script type="module" src="{{ url_for('static', filename='js/place.js') }}"></script>
 {% endblock %}
