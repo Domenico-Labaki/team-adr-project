@@ -364,3 +364,64 @@ button:disabled, .btn:disabled { opacity:.55; cursor:not-allowed; }
   clip-path:inset(50%);
   white-space:nowrap;
 }
+
+/* ---------- Place details page (/place/<provider>/<id>) ---------- */
+.back-link { display:inline-block; margin-bottom:.75rem; color:var(--blue); font-weight:600; text-decoration:none; }
+.back-link:hover { text-decoration:underline; }
+
+/* Mobile first: one column. From 900px wide: main column (2 parts) + side column (1 part) */
+.place-layout { display:grid; grid-template-columns:minmax(0, 1fr); gap:1.5rem; }
+@media (min-width:900px) {
+  .place-layout { grid-template-columns:minmax(0, 2fr) minmax(0, 1fr); align-items:start; }
+}
+
+/* Header: name, type, badges */
+.place-name { margin:0 0 .25rem; }
+.place-type { margin:0 0 .6rem; color:#64748b; }
+.place-badges { list-style:none; padding:0; margin:0 0 1rem; display:flex; flex-wrap:wrap; gap:.5rem; }
+.badge { display:inline-block; padding:.2rem .7rem; border-radius:999px; font-size:.85rem; font-weight:600;
+         background:#fdf0e2; color:var(--navy); border:1px solid #f6d3ad; }   /* pale apricot tint, navy text */
+.badge + .badge { background:#e8f0f8; border-color:#cfdcea; }              /* second badge in the pale blue tint */
+
+/* Photo: a 16:9 box; the picture (or the grey placeholder) fills it */
+.place-figure { margin:0 0 1.25rem; }
+.place-photo { aspect-ratio:16 / 9; border-radius:12px; overflow:hidden; background:#e9ecef; }
+.place-photo img, .place-photo-img { width:100%; height:100%; object-fit:cover; display:block; }
+.place-photo-placeholder { width:100%; height:100%; display:flex; align-items:center; justify-content:center;
+                           background:#e9ecef; color:#6c757d; }
+.photo-credit { margin-top:.35rem; font-size:.8rem; color:#64748b; }
+.photo-credit a { color:inherit; }
+
+/* Details: label / value rows, label in bold */
+.place-facts dl { display:grid; grid-template-columns:max-content minmax(0, 1fr); gap:.45rem 1.25rem; margin:0; }
+.place-facts dt { font-weight:700; color:var(--navy); }
+.place-facts dd { margin:0; overflow-wrap:anywhere; }
+.place-facts a { color:var(--blue); }
+.place-description p { line-height:1.6; margin:0; }
+
+/* Right column: space between its blocks; first block has no extra gap on top */
+.container .place-side > * { margin-top:0; }          /* beats ".container section { margin-top }" */
+.container .place-side > * + * { margin-top:1.25rem; }
+.place-side h2 { margin-top:0; }
+
+/* Hotel booking card: same border and radius as .card, fields stacked */
+.booking-card { background:#fff; border:1px solid var(--line); border-radius:10px; padding:1rem 1.1rem; }
+.stay-form { display:flex; flex-direction:column; gap:.3rem; }
+.stay-form label { font-weight:600; margin-top:.4rem; }
+.stay-form input { padding:.5rem .65rem; border:1px solid var(--line); border-radius:8px; font:inherit; font-size:1rem; }
+.stay-form input:focus { border-color:var(--navy); }
+.stay-form button { align-self:flex-start; margin-top:.75rem; }
+.stay-form-message { color:var(--err); margin:.4rem 0 0; }
+.stay-form-message:empty { margin:0; }
+
+/* Price result: the amount large and bold, the other lines muted */
+.price-result { margin-top:1rem; padding-top:.85rem; border-top:1px solid var(--line); }
+.price-result p { margin:0 0 .2rem; color:#64748b; }
+.price-result .price-amount { font-size:1.6rem; font-weight:800; color:var(--navy); }
+.price-note { margin:.6rem 0 0; font-size:.8rem; color:#64748b; }
+
+/* Save box and data source */
+.save-box p { margin:0 0 .5rem; }
+.save-box a { color:var(--blue); font-weight:600; }
+.save-box form { margin:0; }
+.place-source { font-size:.85rem; color:#64748b; }
