@@ -6,12 +6,16 @@ import unicodedata
 from collections import OrderedDict
 from threading import Lock
 from time import monotonic
+from urllib import response
 
 import requests
 
-OVERPASS_API_URL = os.environ.get(
-    "OVERPASS_API_URL", "https://overpass-api.de/api/interpreter"
-)
+# Use a list of Overpass servers for fallback
+OVERPASS_API_URLS = [
+    os.environ.get("OVERPASS_API_URL", "https://overpass-api.de/api/interpreter"),
+    "https://overpass.kumi.systems/api/interpreter",
+    "https://overpass.private.coffee/api/interpreter"
+]
 
 COUNTRIES_NOW_URL = "https://countriesnow.space/api/v0.1/countries"
 CATALOG_TTL = 24 * 60 * 60
@@ -38,7 +42,6 @@ def _log_cache(cache, event, started=None):
 
 
 def _normalize_name(value):
-    # NFKD separates accents for removal below and folds full-width letters for matching.
     decomposed = unicodedata.normalize("NFKD", value.casefold())
     folded = "".join(char for char in decomposed if not unicodedata.combining(char))
     return " ".join(folded.split())
@@ -144,7 +147,6 @@ def _one_edit_away(left, right):
 
 
 def destination_suggestions(field, query, country=""):
-    """Return a bounded match list and an optional unambiguous correction."""
     query = _normalize_name(query)
     country_key = _normalize_name(country)
     if len(query) < 2 or (field == "city" and not country_key):
@@ -187,8 +189,6 @@ class ProviderLookupUnavailable(Exception):
 
 
 def validate_favorite_reference(provider, place_id):
-    """Return a canonical reference or None for an invalid or missing place."""
-    # SCRUM-12 will provide the shared place lookup.
     raise ProviderLookupUnavailable
 
 
@@ -202,7 +202,6 @@ _nearby_cache = OrderedDict()
 
 
 def search_places(latitude, longitude):
-    """Return cached nearby places or fetch them from Overpass."""
     key = (latitude, longitude, NEARBY_RADIUS, NEARBY_SCOPE)
 
     with _nearby_lock:
@@ -234,7 +233,7 @@ def search_places(latitude, longitude):
 
 
 def _fetch_nearby_places(latitude, longitude, radius):
-    """Find named attractions, food, and lodging within 1.2 km using up to 12 elements."""
+    # Fixed syntax: removed the invalid '12' from 'out center 12;'
     query = f"""
     [out:json][timeout:15];
     (
@@ -244,23 +243,42 @@ def _fetch_nearby_places(latitude, longitude, radius):
       nwr(around:{radius},{latitude},{longitude})["amenity"~"restaurant|cafe|bar"];
       nwr(around:{radius},{latitude},{longitude})["tourism"~"hotel|guest_house|hostel"];
     );
-    out center 12;
+    out center;
     """
-    response = requests.post(
-        OVERPASS_API_URL,
-        data={"data": query},
-        timeout=20,
-    )
-    response.raise_for_status()
 
-    data = response.json()
-    if not isinstance(data, dict) or not isinstance(data.get("elements"), list):
-        raise requests.RequestException("Overpass returned an unexpected response.")
-    if data.get("remark"):
-        raise requests.RequestException("Overpass could not complete the query.")
+    last_exception = None
+    
+    # Try each Overpass server until one works
+    for url in OVERPASS_API_URLS:
+        try:
+            response = requests.post(
+                url,
+                data={"data": query},
+                timeout=(5, 20), # Reduced read timeout to 20s to fail faster
+                headers={"User-Agent": "BromElArd/1.0 (travel discovery app)"},
+            )
+            response.raise_for_status()
+            
+            data = response.json()
+            if not isinstance(data, dict) or not isinstance(data.get("elements"), list):
+                raise requests.RequestException("Overpass returned an unexpected response.")
+            if data.get("remark"):
+                raise requests.RequestException("Overpass could not complete the query.")
+            
+            # If we get here, the request succeeded! Break out of the fallback loop.
+            break 
+            
+        except (requests.RequestException, ValueError) as e:
+            # Log the error to the console, keep track, and try the next URL
+            print(f"Overpass server {url} failed: {e}")
+            last_exception = e
+    else:
+        # If the for loop finishes without breaking, all servers failed.
+        raise requests.RequestException("All Overpass API servers failed.") from last_exception
 
+    # Process the data
     places = []
-    for element in data["elements"]:
+    for element in data["elements"][:12]:
         if not isinstance(element, dict):
             continue
         element_type = element.get("type")

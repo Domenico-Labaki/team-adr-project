@@ -81,7 +81,6 @@ async function getCityForecast(city, country) {
     const lowerCountry = country.toLowerCase();
     let countryCode = countryCodes[lowerCountry] || "";
 
-    // A two-letter country code can be sent directly to Open-Meteo.
     if (countryCode === "" && /^[a-z]{2}$/i.test(country)) {
         countryCode = country.toUpperCase();
     }
@@ -105,7 +104,6 @@ async function getCityForecast(city, country) {
     let selectedLocation = null;
     let mostPopulatedLocation = null;
 
-    // Keep only results in the requested country, when one was entered.
     for (let i = 0; i < locations.length; i++) {
         const location = locations[i];
         let isInCountry = true;
@@ -121,7 +119,6 @@ async function getCityForecast(city, country) {
                 mostPopulatedLocation = location;
             }
 
-            // Prefer an exact city name match when one is available.
             if (location.name.toLowerCase() === city.toLowerCase()) {
                 selectedLocation = location;
                 break;
@@ -264,7 +261,6 @@ async function loadPlaces(latitude, longitude, city, country) {
 
         placesBox.appendChild(placeCards);
 
-        // Look for a Wikimedia photo for each place. Keep the text message if none is found.
         for (let i = 0; i < data.places.length; i++) {
             const imageUrl = await getPlaceImage(data.places[i].name, city, country);
 
@@ -349,7 +345,6 @@ function displayWeather(forecast, imageUrl) {
     cityImage.src = imageUrl;
     cityImage.alt = forecast.location.city;
     cityImage.className = "cityCardImage";
-    // Uses a placeholder if the photo URL cannot be loaded by the browser.
     cityImage.onerror = function () {
         cityImage.onerror = null;
         cityImage.src = makePlaceholder();

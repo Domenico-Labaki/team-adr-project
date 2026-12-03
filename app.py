@@ -495,9 +495,12 @@ def places_api():
 
     try:
         places = api_client.search_places(latitude, longitude)
-    except requests.RequestException:
-        app.logger.warning("Nearby places request failed")
-        return jsonify({"error": "Nearby places are temporarily unavailable."}), 502
+    except requests.RequestException as e:
+        app.logger.exception("Nearby places request failed")
+        print(f"Overpass error details: {e}") 
+        return jsonify({
+            "error": "Nearby places are temporarily unavailable."
+        }), 502
 
     return jsonify({"places": places})
 
