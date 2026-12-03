@@ -292,22 +292,86 @@ def search_places(latitude, longitude):
     return places
 
 def _fetch_nearby_places(latitude, longitude, radius):
-    query = f"""
-    [out:json][timeout:25];
-    (
-      nwr(around:{radius},{latitude},{longitude})["tourism"~"attraction|museum|viewpoint|gallery|zoo|theme_park"];
-      nwr(around:{radius},{latitude},{longitude})["historic"];
-      nwr(around:{radius},{latitude},{longitude})["leisure"~"park|garden"];
-      nwr(around:{radius},{latitude},{longitude})["amenity"~"restaurant|cafe|bar"];
-      nwr(around:{radius},{latitude},{longitude})["tourism"~"hotel|guest_house|hostel"];
-    );
-    out center;
-    """
+    """Find nearby places using Geoapify (fast and reliable)."""
+    geoapify_key = os.environ.get("GEOAPIFY_API_KEY", "")
+    if not geoapify_key:
+        raise requests.RequestException("Geoapify API key is not configured.")
+
+    # Geoapify's official Places API endpoint
+    url = "https://api.geoapify.com/v2/places"
+    
+    params = {
+        # Categories we want: attractions, restaurants, cafes, hotels
+        "categories": "tourism.attraction,tourism.sights,catering.restaurant,catering.cafe,tourism.accommodation",
+        # Center point and radius (in meters)
+        "filter": f"circle:{longitude},{latitude},{radius}",
+        # Bias results towards the center point
+        "bias": f"proximity:{longitude},{latitude}",
+        # Limit to 12 results like the Overpass version
+        "limit": 12,
+        "apiKey": geoapify_key,
+    }
+
+    try:
+        response = requests.get(url, params=params, timeout=10)
+        response.raise_for_status()
+        data = response.json()
+    except requests.RequestException as e:
+        print(f"Geoapify request failed: {e}")
+        raise
+
     places = []
-    for element in _run_overpass(query)[:12]:
-        place = _osm_element_to_place(element)
-        if place is not None:
-            places.append(place)
+    for feature in data.get("features", []):
+        properties = feature.get("properties", {})
+        name = properties.get("name")
+        if not name:
+            continue
+
+        # Determine the place type based on Geoapify categories
+        categories = properties.get("categories", [])
+        place_type = "Place to visit"
+        if any("restaurant" in c for c in categories):
+            place_type = "Restaurant"
+        elif any("cafe" in c for c in categories):
+            place_type = "Cafe"
+        elif any("hotel" in c or "accommodation" in c for c in categories):
+            place_type = "Hotel"
+        elif any("museum" in c for c in categories):
+            place_type = "Museum"
+        elif any("attraction" in c or "sights" in c for c in categories):
+            place_type = "Attraction"
+
+        # Build details string
+        details = []
+        if properties.get("address_line2"):
+            details.append(properties["address_line2"])
+        if properties.get("opening_hours"):
+            details.append("Hours: " + properties["opening_hours"])
+
+        # Geoapify coordinates are [lon, lat]
+        coords = feature.get("geometry", {}).get("coordinates", [])
+        lon = coords[0] if len(coords) > 0 else None
+        lat = coords[1] if len(coords) > 1 else None
+
+        # Create a unique ID for the place
+        place_id = f"geoapify-{properties.get('place_id', '')}"
+
+        places.append({
+            "id": place_id,
+            "name": name,
+            "type": place_type,
+            "details": " · ".join(details),
+            "url": f"https://www.openstreetmap.org/?mlat={lat}&mlon={lon}#map=17/{lat}/{lon}",
+            "lat": lat,
+            "lon": lon,
+            # Add extra fields required by your place_page route and place.html
+            "provider": "overpass",
+            "description": "",
+            "address": "",
+            "photo": "",
+            "source": "Geoapify",
+        })
+
     return places
 
 def _get_overpass_place(place_id):
