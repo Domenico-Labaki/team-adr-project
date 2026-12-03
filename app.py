@@ -62,7 +62,7 @@ app.config["ALLOWED_PROVIDERS"] = frozenset(
     if provider.strip()
 )
 
-# Only these public settings are passed to the destination page.
+# Only these public settings are passed to the js pages.
 app.config.update(
     GEOAPIFY_API_KEY=os.environ.get("GEOAPIFY_API_KEY", ""),
     GEOAPIFY_TILE_URL=os.environ.get(
@@ -78,12 +78,16 @@ app.config.update(
         "WIKIMEDIA_API_URL", "https://en.wikipedia.org/w/api.php"
     ),
     COUNTRIESNOW_API_URL=os.environ.get(
-    "COUNTRIESNOW_API_URL", "https://countriesnow.space/api/v0.1/countries"
+        "COUNTRIESNOW_API_URL", "https://countriesnow.space/api/v0.1/countries"
     ),
     UNSPLASH_API_URL=os.environ.get(
-    "UNSPLASH_API_URL", "https://api.unsplash.com/search/photos"
+        "UNSPLASH_API_URL", "https://api.unsplash.com/search/photos"
     ),
     UNSPLASH_ACCESS_KEY=os.environ.get("UNSPLASH_ACCESS_KEY", ""),
+    NUITEE_API_KEY=os.environ.get("NUITEE_API_KEY", ""),
+    NUITEE_API_URL=os.environ.get(
+        "NUITEE_API_URL", "https://api.liteapi.travel/v3.0"
+    ),
 )
 
 
@@ -504,6 +508,37 @@ def places_api():
 
     return jsonify({"places": places})
 
+@app.route("/place/<provider>/<path:place_id>")
+def place_page(provider, place_id):
+    # 1. Default values for hotel booking parameters
+    check_in = request.args.get("check_in")
+    check_out = request.args.get("check_out")
+    adults = request.args.get("adults", type=int, default=2)
+    currency = request.args.get("currency", "USD")
+
+    try:
+        # 2. Fetch the place data using the API client
+        place = api_client.get_place(
+            provider=provider,
+            place_id=place_id,
+            check_in=check_in,
+            check_out=check_out,
+            adults=adults,
+            currency=currency
+        )
+    except requests.RequestException:
+        # If the provider is down, show a friendly error
+        abort(502, description="The place provider is currently unavailable.")
+    except api_client.ProviderLookupUnavailable:
+        # If the provider API key is missing or invalid
+        abort(503, description="This place provider is not configured properly.")
+
+    # 3. If the place doesn't exist, return a 404
+    if place is None:
+        abort(404, description="Place not found.")
+
+    # 4. Render the new template, passing the place data
+    return render_template("place.html", place=place)
 
 # ===================================================================
 # AUTHENTICATION  --  YOU BUILD THIS (sign-up, log-in, log-out, sessions)
