@@ -6,7 +6,7 @@ from unittest.mock import Mock, patch
 
 import requests
 from flask import template_rendered
-from itsdangerous import URLSafeTimedSerializer
+from itsdangerous import TimestampSigner, URLSafeTimedSerializer
 from sqlalchemy import create_engine
 
 import api_client
@@ -107,6 +107,67 @@ class AdvisorTests(unittest.TestCase):
 
     def submit(self, client, csrf, **values):
         return client.post("/advisor", data={**FORM, **values, "csrf_token": csrf})
+
+    def test_itinerary_create_verifies_the_signed_preview(self):
+        owner, csrf = self.client_for(self.active)
+        other, other_csrf = self.client_for(self.second)
+        guest, guest_csrf = self.client_for()
+
+        serializer = URLSafeTimedSerializer(
+            app.secret_key, salt=ADVISOR_PREVIEW_SALT
+        )
+        payload = {
+            "user_id": self.active,
+            "destination": {
+                "geoapify_place_id": "geocode-fixture",
+                "city": "Beirut",
+                "country": "Lebanon",
+                "country_code": "LB",
+                "latitude": 33.8938,
+                "longitude": 35.5018,
+            },
+            "stops": [
+                {
+                    "provider": "geoapify",
+                    "place_id": "museum-42",
+                    "day": 1,
+                    "position": 1,
+                }
+            ],
+        }
+        token = serializer.dumps(payload)
+        with patch.object(TimestampSigner, "get_timestamp", return_value=1):
+            expired = serializer.dumps(payload)
+
+        malformed = serializer.dumps({**payload, "stops": []})
+        form = {"intent": "advisor", "preview_token": token}
+
+        self.assertEqual(owner.post("/itineraries", data=form).status_code, 400)
+        self.assertEqual(
+            guest.post("/itineraries", data={**form, "csrf_token": guest_csrf}).location,
+            "/login",
+        )
+        self.assertEqual(
+            other.post("/itineraries", data={**form, "csrf_token": other_csrf}).status_code,
+            403,
+        )
+
+        for case, invalid in (
+            ("missing", ""),
+            ("tampered", token + "x"),
+            ("expired", expired),
+            ("malformed", malformed),
+        ):
+            with self.subTest(case=case):
+                result = owner.post("/itineraries", data={
+                    **form,
+                    "preview_token": invalid,
+                    "csrf_token": csrf,
+                })
+                self.assertEqual(result.status_code, 400)
+
+        accepted = owner.post("/itineraries", data={**form, "csrf_token": csrf})
+        self.assertEqual(accepted.status_code, 501)
 
     def test_access_csrf_and_validation_run_before_provider_calls(self):
         with patch.object(api_client.requests, "get") as get, patch.object(api_client.requests, "post") as post:

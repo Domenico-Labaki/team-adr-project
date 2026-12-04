@@ -19,10 +19,12 @@
             <button type="button" class="destination-undo" id="{{ field }}-undo"
                     aria-label="Undo {{ label | lower }} correction" hidden>Undo</button>
           </div>
-          <input type="text" id="{{ field }}" name="{{ field }}"
-                 placeholder="e.g. {{ example }}"{% if field == "city" %} required{% endif %}>
-          <ul class="destination-suggestions" id="{{ field }}-suggestions"
-              role="listbox" aria-label="{{ label }} suggestions" hidden></ul>
+          <div class="destination-input">
+            <input type="text" id="{{ field }}" name="{{ field }}"
+                   placeholder="e.g. {{ example }}"{% if field == "city" %} required{% endif %}>
+            <ul class="destination-suggestions" id="{{ field }}-suggestions"
+                role="listbox" aria-label="{{ label }} suggestions" hidden></ul>
+          </div>
         </div>
       {% endfor %}
       <div class="ticket-stub">

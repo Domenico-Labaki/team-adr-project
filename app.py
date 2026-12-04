@@ -28,7 +28,7 @@ from flask.helpers import get_load_dotenv
 from flask_limiter import Limiter
 from flask_limiter.util import get_remote_address
 from flask_wtf.csrf import CSRFProtect
-from itsdangerous import URLSafeTimedSerializer
+from itsdangerous import BadData, URLSafeTimedSerializer
 from sqlalchemy import event, make_url
 from sqlalchemy.dialects.postgresql import insert as postgresql_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
@@ -64,13 +64,17 @@ app.config.update(
     SESSION_REFRESH_EACH_REQUEST=False,
 )
 
-PLACE_DETAIL_PROVIDERS = frozenset({api_client.OVERPASS, api_client.GEOAPIFY, api_client.NUITEE})
+PLACE_DETAIL_PROVIDERS = frozenset({api_client.GEOAPIFY, api_client.NUITEE})
 
-app.config["ALLOWED_PROVIDERS"] = frozenset(
+configured_favorite_providers = frozenset(
     provider.strip().lower()
-    for provider in os.environ.get("ALLOWED_PROVIDERS", "overpass,geoapify").split(",")
+    for provider in os.environ.get("ALLOWED_PROVIDERS", api_client.GEOAPIFY).split(",")
     if provider.strip()
-) & {api_client.OVERPASS, api_client.GEOAPIFY}
+)
+# Older deployments enabled favorites with Overpass as their only provider.
+if configured_favorite_providers == {"overpass"}:
+    configured_favorite_providers = frozenset({api_client.GEOAPIFY})
+app.config["ALLOWED_PROVIDERS"] = configured_favorite_providers & {api_client.GEOAPIFY}
 
 # Only these public settings are passed to the js pages.
 app.config.update(
@@ -435,6 +439,7 @@ def admin_destination_update(destination_id):
 
 
 ADVISOR_PREVIEW_SALT = "advisor-preview-v1"
+ADVISOR_PREVIEW_MAX_AGE = 15 * 60
 
 
 def render_advisor(
@@ -540,6 +545,54 @@ def advisor():
     return render_advisor(
         data, destination=destination, preview=preview, preview_token=token,
     )
+
+
+def load_advisor_preview(token, user_id):
+    if not token:
+        abort(400)
+
+    serializer = URLSafeTimedSerializer(
+        app.secret_key, salt=ADVISOR_PREVIEW_SALT
+    )
+    try:
+        preview = serializer.loads(token, max_age=ADVISOR_PREVIEW_MAX_AGE)
+    except BadData:
+        abort(400)
+
+    if not isinstance(preview, dict):
+        abort(400)
+
+    preview_owner = preview.get("user_id")
+    if type(preview_owner) is not int:
+        abort(400)
+    if preview_owner != user_id:
+        abort(403)
+
+    destination = preview.get("destination")
+    stops = preview.get("stops")
+    if not isinstance(destination, dict) or not destination:
+        abort(400)
+    if not isinstance(stops, list) or not stops:
+        abort(400)
+
+    return preview
+
+
+@app.route("/itineraries", methods=["POST"])
+@login_required
+def itinerary_create():
+    intent = request.form.get("intent")
+
+    if intent == "advisor":
+        load_advisor_preview(
+            request.form.get("preview_token"),
+            get_current_user().id,
+        )
+    elif intent != "manual":
+        abort(400)
+
+    # Step 2 will persist the verified advisor preview or a manual draft.
+    abort(501)
 
 
 # ---------- content (from your API) --------------------------------
@@ -753,7 +806,9 @@ def logout():
 def favorites():
     user = get_current_user()
     favorites = db.session.scalars(db.select(Favorite).filter_by(user_id=user.id).order_by(Favorite.created_at.desc())).all()
-    return render_template("favorites.html", favorites=favorites)
+    return render_template(
+        "favorites.html", favorites=favorites, detail_providers=PLACE_DETAIL_PROVIDERS,
+    )
 
 
 @app.route("/favorites/add", methods=["POST"])

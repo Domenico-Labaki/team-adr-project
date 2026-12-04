@@ -4,7 +4,6 @@ import re
 import json
 import logging
 import unicodedata
-import time
 from collections import OrderedDict
 from datetime import date
 from threading import Lock
@@ -12,23 +11,14 @@ from time import monotonic
 
 import requests
 
-# --- OVERPASS CONFIG (Merged) ---
-# Your fallback list combined with their endpoint
-OVERPASS_API_URLS = [
-    os.environ.get("OVERPASS_API_URL", "https://overpass-api.de/api/interpreter"),
-    "https://overpass.private.coffee/api/interpreter",
-]
-
 NUITEE_API_KEY = os.environ.get("NUITEE_API_KEY", "")
 NUITEE_API_URL = os.environ.get("NUITEE_API_URL", "https://api.liteapi.travel/v3.0").rstrip("/")
 
 # Provider names
 GEOAPIFY = "geoapify"
-OVERPASS = "overpass"
 NUITEE = "nuitee"
 
 # ID Patterns
-OSM_ID_PATTERN = re.compile(r"(node|way|relation)-([1-9][0-9]{0,15})")
 NUITEE_ID_PATTERN = re.compile(r"[A-Za-z0-9_-]{1,40}")
 CURRENCY_PATTERN = re.compile(r"[A-Z]{3}")
 
@@ -173,7 +163,6 @@ def _strip_tags(text):
 
 def get_place(provider, place_id, check_in=None, check_out=None, adults=2, currency="USD"):
     if provider == GEOAPIFY: return _get_geoapify_place(place_id)
-    if provider == OVERPASS: return _get_overpass_place(place_id)
     if provider == NUITEE: return _get_nuitee_place(place_id, check_in, check_out, adults, currency)
     return None
 
@@ -184,79 +173,6 @@ def validate_favorite_reference(provider, place_id):
         raise ProviderLookupUnavailable from None
     if place is None: return None
     return place["provider"], place["id"]
-
-# --- OVERPASS (Merged: Adrian's helper + your retry logic) ---
-def _overpass_elements(response):
-    response.raise_for_status()
-    data = response.json()
-    if not isinstance(data, dict) or not isinstance(data.get("elements"), list):
-        raise requests.RequestException("Overpass returned an unexpected response.")
-    if data.get("remark"):
-        raise requests.RequestException("Overpass could not complete the query.")
-    return data["elements"]
-
-
-def _run_overpass(query):
-    """Send a legacy place-detail query to Overpass."""
-    for url in OVERPASS_API_URLS:
-        for attempt in range(3):
-            try:
-                print(f"Trying {url} (Attempt {attempt + 1})...")
-                response = requests.post(
-                    url,
-                    data={"data": query},
-                    timeout=(5, 30),
-                    headers={"User-Agent": "BromElArd/1.0 (travel discovery app)"},
-                )
-                if response.status_code in (502, 503):
-                    print(f"Server {url} is busy. Waiting 3 seconds...")
-                    time.sleep(3)
-                    continue
-                
-                return _overpass_elements(response)
-            except (requests.RequestException, ValueError) as e:
-                print(f"Error with {url}: {e}")
-                if attempt == 2:
-                    print(f"Giving up on {url}, moving to next server.")
-                    break
-                time.sleep(2)
-    raise requests.RequestException("All Overpass API servers failed after multiple retries.")
-
-def _osm_element_to_place(element):
-    if not isinstance(element, dict): return None
-    element_type = element.get("type")
-    element_id = element.get("id")
-    if element_type not in ("node", "way", "relation") or type(element_id) is not int or element_id <= 0: return None
-    tags = element.get("tags", {})
-    if not isinstance(tags, dict): return None
-    name = tags.get("name")
-    if not name: return None
-
-    place_type = "Place to visit"
-    if tags.get("amenity") in ("restaurant", "cafe", "bar"): place_type = tags["amenity"].replace("_", " ").title()
-    elif tags.get("tourism"): place_type = tags["tourism"].replace("_", " ").title()
-    elif tags.get("historic"): place_type = "Historic place"
-    elif tags.get("leisure"): place_type = tags["leisure"].replace("_", " ").title()
-
-    address = ""
-    if tags.get("addr:street"):
-        address = tags["addr:street"]
-        if tags.get("addr:housenumber"): address = tags["addr:housenumber"] + " " + address
-
-    details = []
-    if tags.get("cuisine"): details.append("Cuisine: " + tags["cuisine"].replace(";", ", "))
-    if tags.get("opening_hours"): details.append("Hours: " + tags["opening_hours"])
-    if address: details.append(address)
-
-    center = element.get("center", {})
-    return _make_place(
-        provider=OVERPASS, id=f"{element_type}-{element_id}", name=name, type=place_type,
-        description=tags.get("description", ""), details=" · ".join(details), address=address,
-        hours=tags.get("opening_hours", ""), phone=tags.get("phone") or tags.get("contact:phone") or "",
-        website=_safe_url(tags.get("website") or tags.get("contact:website")),
-        url=f"https://www.openstreetmap.org/{element_type}/{element_id}",
-        source="OpenStreetMap contributors", lat=element.get("lat", center.get("lat")), lon=element.get("lon", center.get("lon"))
-    )
 
 NEARBY_RADIUS = 1200
 NEARBY_LIMIT = 12
@@ -440,14 +356,6 @@ def _get_geoapify_place(place_id):
         raise requests.RequestException("Geoapify omitted the place detail record.")
     return None
 
-
-def _get_overpass_place(place_id):
-    match = OSM_ID_PATTERN.fullmatch(place_id or "")
-    if not match: return None
-    kind, number = match.groups()
-    elements = _run_overpass(f"[out:json][timeout:15]; {kind}(id:{number}); out center tags;")
-    if not elements: return None
-    return _osm_element_to_place(elements[0])
 
 # --- NUITEE (From Adrian's branch) ---
 def _nuitee_request(method, path, **options):

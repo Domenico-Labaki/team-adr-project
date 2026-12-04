@@ -118,8 +118,10 @@ body.destination-page .container { max-width:1020px; /* Allows the results view 
 .hero-lead { font-size:1.2rem; /* Makes the supporting hero message larger than body text. */ max-width:34ch; /* Limits line length for comfortable reading. */ margin:0 0 2rem; /* Adds space before the boarding-pass form. */ text-shadow:0 1px 10px rgba(0,0,0,.45); /* Improves readability over variable image brightness. */ }
 
 /* The ticket: white card, two fields, dashed tear line, stub with the button */
-.ticket { --stub:11rem; /* Stores the boarding-pass stub width for layout and punch positioning. */ display:flex; /* Places the fields and stub side by side. */ background:#fff; /* Gives the ticket a clean white paper surface. */ color:var(--ink); /* Sets the ticket's inherited text color. */ border-radius:16px; /* Rounds the outer ticket corners. */
-          /* two half-circle 'punches' cut out where the tear line meets the top and bottom edge */
+.ticket { --stub:11rem; display:flex; position:relative; isolation:isolate; color:var(--ink); }
+/* Mask only the paper surface so the suggestions can extend past the ticket. */
+.ticket::before { content:""; position:absolute; inset:0; z-index:-1; pointer-events:none;
+          background:#fff; border-radius:16px;
           -webkit-mask:radial-gradient(circle 12px at calc(100% - var(--stub)) 0, transparent 97%, #000 100%),
                        radial-gradient(circle 12px at calc(100% - var(--stub)) 100%, transparent 97%, #000 100%);
           -webkit-mask-composite:source-in;
@@ -135,8 +137,10 @@ body.destination-page .container { max-width:1020px; /* Allows the results view 
 /* Ticket fields: instead of the apricot box, focus shows a thicker navy underline
    (still clearly visible for keyboard users, so focus is never invisible) */
 .ticket-field input:focus-visible { outline:none; border-bottom-color:var(--navy); box-shadow:0 1px 0 var(--navy); }
-.ticket-stub { width:var(--stub); display:flex; align-items:center; justify-content:center;
-               border-left:2px dashed var(--line); padding:0 1rem; }
+.ticket-stub { width:var(--stub); position:relative; display:flex; align-items:center; justify-content:center;
+               padding:0 1rem 0 calc(1rem + 2px); }
+.ticket-stub::before { content:""; position:absolute; inset:12px auto 12px 0;
+                       border-left:2px dashed var(--line); }
 .ticket button { background:var(--apricot); color:var(--navy); font-weight:700; font-size:1.05rem;
                  padding:.85rem 1.6rem; border-radius:10px; }
 .ticket button:hover { background:var(--apricot-dark); }
@@ -169,9 +173,11 @@ body.destination-page .container { max-width:1020px; /* Allows the results view 
   .current-weather-info .tempDisplay { font-size:2rem; }
   .place-cards { grid-template-columns:minmax(0,1fr); gap:1rem; width:100%; }
   .hero-inner { padding-top:6.5rem; }
-  .ticket { flex-direction:column; -webkit-mask:none; mask:none; }
+  .ticket { flex-direction:column; }
+  .ticket::before { -webkit-mask:none; mask:none; }
   .ticket-field + .ticket-field { border-left:0; border-top:1px solid var(--line); }
-  .ticket-stub { width:auto; border-left:0; border-top:2px dashed var(--line); padding:1rem 1.4rem; }
+  .ticket-stub { width:auto; border-top:2px dashed var(--line); padding:1rem 1.4rem; }
+  .ticket-stub::before { display:none; }
   .ticket button { width:100%; }
 }
 
@@ -336,13 +342,22 @@ button:disabled, .btn:disabled { opacity:.55; cursor:not-allowed; }
   text-underline-offset:.22em;
 }
 
+.destination-input { position:relative; }
+.destination-input input { display:block; width:100%; }
+
 .destination-suggestions {
+  position:absolute;
+  inset:calc(100% + .4rem) 0 auto;
+  z-index:1;
   list-style:none;
-  margin:.4rem 0 0;
+  margin:0;
   padding:.2rem;
+  max-height:14rem;
+  overflow-y:auto;
   border:1px solid var(--line);
   border-radius:8px;
   background:#fff;
+  box-shadow:0 .4rem 1.2rem rgba(14,59,92,.18);
 }
 
 .destination-suggestions li {

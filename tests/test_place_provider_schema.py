@@ -1,8 +1,11 @@
+import re
 import unittest
+from unittest.mock import patch
 
 from flask import Flask
-from sqlalchemy import MetaData, text
+from sqlalchemy import MetaData, create_engine, text
 
+from app import app as website
 from models import Destination, Favorite, Itinerary, ItineraryStop, User, db, upgrade_place_providers
 
 
@@ -50,3 +53,41 @@ class PlaceProviderSchemaTests(unittest.TestCase):
             for model in (Favorite, ItineraryStop):
                 references = db.session.execute(db.select(model.provider, model.place_id))
                 self.assertEqual(set(references), expected)
+
+    def test_retired_provider_favorites_can_be_listed_and_removed(self):
+        engine = create_engine("sqlite:///:memory:")
+        self.addCleanup(engine.dispose)
+        with website.app_context():
+            self.enterContext(patch.dict(db.engines, {None: engine}))
+            db.create_all()
+            user = User(normalized_email="fixture@example.test", password_hash="fixture")
+            db.session.add(user)
+            db.session.flush()
+            legacy = Favorite(user_id=user.id, provider="overpass", place_id="way-42")
+            current = Favorite(user_id=user.id, provider="geoapify", place_id="museum-42")
+            db.session.add_all([legacy, current])
+            db.session.commit()
+            user_id, legacy_id = user.id, legacy.id
+
+        client = website.test_client()
+        with client.session_transaction() as session:
+            session["user_id"] = user_id
+
+        with patch("api_client.get_place") as get_place:
+            page = client.get("/favorites")
+            self.assertEqual(page.status_code, 200)
+            self.assertIn(b"overpass", page.data)
+            self.assertIn(b"way-42", page.data)
+            self.assertNotIn(b"/place/overpass/way-42", page.data)
+            self.assertIn(b"/place/geoapify/museum-42", page.data)
+            self.assertEqual(client.get("/place/overpass/way-42").status_code, 404)
+            csrf = re.search(rb'name="csrf_token" value="([^"]+)"', page.data)[1].decode()
+            self.assertEqual(client.post("/favorites/add", data={
+                "csrf_token": csrf, "provider": "overpass", "place_id": "way-42",
+            }).status_code, 400)
+            result = client.post(f"/favorites/{legacy_id}/remove", data={"csrf_token": csrf},
+                                 follow_redirects=True)
+            self.assertEqual(result.status_code, 200)
+            self.assertNotIn(b"way-42", result.data)
+            self.assertIn(b"museum-42", result.data)
+            get_place.assert_not_called()
