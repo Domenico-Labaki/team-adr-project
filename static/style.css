@@ -82,6 +82,7 @@ body.destination-page .container { max-width:1020px; /* Allows the results view 
 /* Horizontal places row stretched across the width below the map */
 #places-list { display:flex; /* Places cards are arranged with flexbox in a single horizontal row. */ flex-direction:row; /* Sets the default direction from left to right. */ gap:1.5rem; /* Adds space between place cards. */ width:100%; /* Allows the row to span its section. */ margin-top:.9rem; /* Separates the row from the map or heading above it. */ align-items:stretch; /* Makes cards share the row's available height. */ }
 #places-list .place-card { flex:1 1 0; /* Gives each place card an equal share of available width. */ min-width:0; /* Allows cards to shrink without causing horizontal overflow. */ width:100%; /* Makes each card fill its assigned flex area. */ }
+#places-list .place-cards { flex:1 1 auto; /* Lets the card grid fill the whole row so auto-fill can make several columns. */ min-width:0; /* Allows the grid to shrink on small screens without overflow. */ }
 .place-cards { display:grid; /* Provides a general responsive grid for place cards. */ grid-template-columns:repeat(auto-fill,minmax(230px,1fr)); /* Creates columns with a 230px minimum. */ gap:1rem; /* Separates place cards in the grid. */ }
 .place-card { display:flex; /* Makes each place card a flexible vertical layout. */ flex-direction:column; /* Stacks image, title, details, and link. */ align-items:flex-start; /* Aligns card contents to the left. */ gap:.75rem; /* Adds consistent spacing between card contents. */ padding:1.1rem; /* Adds inner space around the card content. */ border:1px solid #dce5ea; /* Defines a subtle card outline. */ border-radius:12px; /* Rounds the place card corners. */ background:#fff; /* Gives place cards a clean white surface. */ box-shadow:0 4px 12px rgba(14,59,92,.04); /* Adds gentle separation from the background. */ transition:transform .18s ease, box-shadow .18s ease; /* Smooths hover elevation changes. */ }
 .place-card:hover { transform:translateY(-2px); /* Moves the card slightly upward as feedback on hover. */ box-shadow:0 7px 16px rgba(14,59,92,.08); /* Increases elevation while hovering. */ }
@@ -364,6 +365,7 @@ button:disabled, .btn:disabled { opacity:.55; cursor:not-allowed; }
   clip-path:inset(50%);
   white-space:nowrap;
 }
+
 /* ---------- Place details page (/place/<provider>/<id>) ---------- */
 .back-link { display:inline-block; margin-bottom:.75rem; color:var(--blue); font-weight:600; text-decoration:none; }
 .back-link:hover { text-decoration:underline; }
@@ -424,3 +426,6 @@ button:disabled, .btn:disabled { opacity:.55; cursor:not-allowed; }
 .save-box a { color:var(--blue); font-weight:600; }
 .save-box form { margin:0; }
 .place-source { font-size:.85rem; color:#64748b; }
+
+/* Favorites: "View details" link inside each card, same side padding as the card text, natural width */
+.favorites-cards .card > .btn { margin:0 .6rem .5rem; align-self:flex-start; }

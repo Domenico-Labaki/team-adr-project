@@ -25,7 +25,7 @@
             {% endif %}
         </header>
         <figure class="place-figure">
-            <div id="place-photo" class="place-photo" data-name="{{ place.name }}" data-context="{{ place.city|default('') }}">
+            <div id="place-photo" class="place-photo" data-name="{{ place.name }}" data-context="{{ place.city or city }}">
                 {% if place.photo %}
                 <img class="place-photo-img" src="{{ place.photo }}" alt="Photo of {{ place.name }}" loading="lazy">
                 {% else %}
@@ -79,6 +79,9 @@
                 <label for="adults">Guests</label>
                 <input type="number" id="adults" name="adults" min="1" max="4" value="{{ adults or 2 }}">
                 <input type="hidden" name="currency" value="{{ currency }}">
+                {% if city %}
+                <input type="hidden" name="city" value="{{ city }}">
+                {% endif %}
                 <button type="submit" class="btn">Show price</button>
                 <p class="stay-form-message" aria-live="polite"></p>
             </form>
@@ -103,6 +106,7 @@
             <noscript><p class="hint">The map needs JavaScript.</p></noscript>
         </section>
         {% endif %}
+        {% if is_favorite or can_save %}
         <div class="save-box">
             {% if is_favorite %}
             <p>Saved to your favorites <a href="{{ url_for('favorites') }}">View favorites</a></p>
@@ -117,6 +121,7 @@
             <a href="{{ url_for('login') }}">Log in to save this place.</a>
             {% endif %}
         </div>
+        {% endif %}
         {% if place.source %}
         <p class="place-source">Data: {{ place.source }}</p>
         {% endif %}

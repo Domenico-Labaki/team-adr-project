@@ -221,24 +221,35 @@ async function loadPlaces(latitude, longitude, city, country) {
 
         const placeCards = document.createElement("div");
         placeCards.className = "place-cards";
-        const placePhotos = [];
+        let visibleCount = 0;
 
+        // Loop through places and fetch the image BEFORE building the card
         for (let i = 0; i < data.places.length; i++) {
             const place = data.places[i];
+
+            // Fetch the image
+            const imageUrl = await getPlaceImage(place.name, city, country);
+
+            // If no image was found, skip this place entirely
+            if (!imageUrl) {
+                continue;
+            }
+
+            visibleCount++;
+
+            // Build the card
             const card = document.createElement("article");
             card.className = "place-card";
 
-            const photoBox = document.createElement("div");
-            photoBox.className = "place-image-unavailable";
-            photoBox.textContent = "No image available";
-            card.appendChild(photoBox);
-            placePhotos.push(photoBox);
+            // Add the image directly
+            const placeImage = document.createElement("img");
+            placeImage.className = "place-image";
+            placeImage.src = imageUrl;
+            placeImage.alt = `Photo of ${place.name}`;
+            card.appendChild(placeImage);
 
             const placeName = document.createElement("h3");
-            const detailLink = document.createElement("a");
-            detailLink.href = place.detail_url;
-            detailLink.textContent = place.name;
-            placeName.appendChild(detailLink);
+            placeName.textContent = place.name;
             card.appendChild(placeName);
 
             const placeType = document.createElement("p");
@@ -252,32 +263,35 @@ async function loadPlaces(latitude, longitude, city, country) {
                 card.appendChild(details);
             }
 
+            const detailsLink = document.createElement("a");
+            const detailUrl = new URL(place.detail_url, window.location.origin);
+            if (city) {
+                detailUrl.searchParams.set("city", city);
+            }
+            detailsLink.href = detailUrl.href;
+            detailsLink.textContent = "View details";
+            detailsLink.className = "details-link";
+            card.appendChild(detailsLink);
+
             const mapLink = document.createElement("a");
             mapLink.href = place.url;
             mapLink.target = "_blank";
             mapLink.rel = "noopener";
             mapLink.textContent = "View on OpenStreetMap";
+            mapLink.className = "map-link";
             card.appendChild(mapLink);
 
             placeCards.appendChild(card);
         }
 
+        // Check if any places survived the image filter
+        if (visibleCount === 0) {
+            placesBox.textContent = "No nearby places with available photos were found.";
+            return;
+        }
+
         placesBox.appendChild(placeCards);
 
-        for (let i = 0; i < data.places.length; i++) {
-            const imageUrl = await getPlaceImage(data.places[i].name, city, country);
-
-            if (imageUrl) {
-                const placeImage = document.createElement("img");
-                placeImage.className = "place-image";
-                placeImage.src = imageUrl;
-                placeImage.alt = `Photo of ${data.places[i].name}`;
-                placeImage.onerror = function () {
-                    placeImage.replaceWith(createNoImageMessage());
-                };
-                placePhotos[i].replaceWith(placeImage);
-            }
-        }
     } catch (error) {
         console.error(error);
         placesBox.textContent = "Nearby places could not be loaded right now. Please try again later.";
@@ -333,7 +347,7 @@ function makePlaceholder() {
             <rect width="100%" height="100%" fill="#e9ecef" />
             <text x="50%" y="54%" text-anchor="middle" fill="#6c757d" font-size="18">Photo unavailable</text>
         </svg>`;
-    return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
+    return "https://images.unsplash.com/photo-1476514525535-07fb3b4ae5f1?w=800&q=80";
 }
 
 // Displays current conditions and the five-day forecast.

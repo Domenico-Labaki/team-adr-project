@@ -389,6 +389,8 @@ def _geoapify_place(feature, properties):
 
     address = properties.get("address_line2")
     hours = properties.get("opening_hours")
+    contact = properties.get("contact")
+    phone = properties.get("phone") or (contact.get("phone") if isinstance(contact, dict) else "")
     details = [address] if isinstance(address, str) and address else []
     if isinstance(hours, str) and hours:
         details.append("Hours: " + hours)
@@ -398,7 +400,8 @@ def _geoapify_place(feature, properties):
         details=" · ".join(details),
         address=properties.get("formatted") or address or "",
         hours=hours if isinstance(hours, str) else "",
-        phone=properties.get("phone") or "", website=_safe_url(properties.get("website")),
+        phone=phone or "", website=_safe_url(properties.get("website")),
+        photo=_safe_url(properties.get("image")),
         city=properties.get("city") or "", lat=lat, lon=lon, source="Geoapify",
         url=f"https://www.openstreetmap.org/?mlat={lat}&mlon={lon}#map=17/{lat}/{lon}",
     )
@@ -511,6 +514,7 @@ def _get_nuitee_place(hotel_id, check_in, check_out, adults, currency):
     return _make_place(
         provider=NUITEE, id=hotel_id, name=hotel["name"], type="Hotel",
         description=_strip_tags(hotel.get("hotelDescription")), address=address,
+        city=hotel.get("city") or "",
         photo=_safe_url(photo), photo_credit="Photo via Nuitee", rating=hotel.get("rating"),
         stars=hotel.get("starRating") or hotel.get("stars"), price=price, source="Nuitee",
         lat=location.get("latitude", hotel.get("latitude")), lon=location.get("longitude", hotel.get("longitude"))
