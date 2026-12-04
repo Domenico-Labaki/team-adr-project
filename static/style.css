@@ -551,3 +551,59 @@ button:disabled, .btn:disabled { opacity:.55; cursor:not-allowed; }
 .trip-card h2 a { color:var(--navy); text-decoration:none; }
 .trip-card h2 a:hover { text-decoration:underline; }
 .trip-card p { margin:0; }
+
+/* ===== Site-wide look: tinted pages, white cards, apricot accent (carries the home page identity) ===== */
+:root { --page:#f3f6f9; --shadow:0 1px 2px rgba(14,59,92,.05), 0 6px 18px rgba(14,59,92,.06); }
+
+/* 1. Inner pages get a light blue-grey background so white cards stand out (the home hero keeps its own look) */
+body:not(.home) { background:var(--page); }
+body:not(.home) main { padding-bottom:2rem; }
+
+/* 2. Page titles: a short apricot bar under each h1, like a ticket stub mark */
+body:not(.home) .container h1 { margin-bottom:.9rem; }
+body:not(.home) .container h1::after { content:""; display:block; width:3rem; height:4px; margin-top:.45rem;
+                                       border-radius:2px; background:var(--apricot); }
+.page-intro h1::after { margin-bottom:.1rem; }
+
+/* 3. One card family: white, same border, same radius, same soft shadow */
+.card, .panel, .booking-card, .day-card, .trip-card, .browse-panel, .admin-card,
+.featured-card, .place-card, .daily-forecast-card { background:#fff; border:1px solid var(--line);
+                                                   border-radius:12px; box-shadow:var(--shadow); }
+.card { overflow:hidden; }
+.featured-card:hover, .trip-card:hover, .card:hover { border-color:#b9cad9; }
+.featured-card:only-child { background:#fff; }
+
+/* Map and photo boxes get the same rounded, shadowed frame */
+.map, .place-photo { border-radius:12px; box-shadow:var(--shadow); }
+
+/* Admin tables sit on a white card; "separate" lets the rounded corners show */
+.admin-table { border-collapse:separate; border-spacing:0; background:#fff; border:1px solid var(--line);
+               border-radius:12px; overflow:hidden; box-shadow:var(--shadow); }
+.admin-table tbody tr:last-child td { border-bottom:0; }
+
+/* Flash messages: white card with an apricot edge instead of a plain blue box */
+body:not(.home) .flash { background:#fff; border:1px solid var(--line); border-left:4px solid var(--apricot);
+                         box-shadow:var(--shadow); }
+
+/* 4. Section headings on inner pages get the same small marker the results page uses */
+body:not(.home) .container section > h2:first-child { display:flex; align-items:center; gap:.6rem; }
+body:not(.home) .container section > h2:first-child::before { content:""; width:5px; height:1.1em;
+                                                             border-radius:4px; background:var(--apricot); }
+body:not(.home) .container .panel > h2:first-child::before,
+body:not(.home) .container .booking-card > h2:first-child::before,
+body:not(.home) .container .admin-card > h2:first-child::before { display:none; }   /* no marker inside cards: the card is enough */
+
+/* 5. Log in / sign up: the whole page content becomes one centred card */
+.auth-page main { display:flex; align-items:flex-start; justify-content:center; padding:3rem 1rem; }
+.auth-page .container { width:100%; max-width:430px; margin:0; padding:2rem 2rem 1.5rem; background:#fff;
+                        border:1px solid var(--line); border-radius:16px; box-shadow:var(--shadow);
+                        border-top:5px solid var(--apricot); }
+.auth-page .auth { max-width:none; }
+.auth-page .auth button { width:100%; }
+.auth-page .container > p:last-child { margin-bottom:0; color:#64748b; }
+body.auth-page .container h1::after { display:none; }   /* the card's apricot top edge is the accent here */
+.auth-page .container > p a, .auth-page .container > p a:visited { color:var(--blue); font-weight:600; }
+@media (max-width:600px) {
+  .auth-page main { padding:1.25rem .75rem; }
+  .auth-page .container { padding:1.5rem 1.25rem; }
+}
