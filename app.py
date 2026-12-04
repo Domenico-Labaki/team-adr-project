@@ -42,12 +42,15 @@ if get_load_dotenv():
     load_dotenv()
 
 import api_client
-from models import AuditLog, Destination, Favorite, User, db, upgrade_place_providers
+from models import AuditLog, Destination, Favorite, Itinerary, ItineraryStop, User, db, upgrade_place_providers
 from validators import (
     ADVISOR_INTERESTS,
     ADVISOR_MAX_DAYS,
     validate_advisor_request,
     validate_advisor_suggestion,
+    validate_destination_request,
+    validate_itinerary_edit,
+    validate_itinerary_stop_order,
     validate_login,
     validate_signup,
 )
@@ -578,21 +581,227 @@ def load_advisor_preview(token, user_id):
     return preview
 
 
+def save_itinerary_draft(user_id, destination, stops):
+    insert = {
+        "postgresql": postgresql_insert,
+        "sqlite": sqlite_insert,
+    }[db.engine.dialect.name]
+    destination_statement = insert(Destination.__table__).values(
+        geoapify_place_id=destination["geoapify_place_id"],
+        country_code=destination["country_code"],
+        country=destination["country"],
+        city=destination["city"],
+        latitude=destination["latitude"],
+        longitude=destination["longitude"],
+        region=destination.get("region"),
+        timezone=destination.get("timezone"),
+        created_by=user_id,
+    ).on_conflict_do_nothing(index_elements=["geoapify_place_id"])
+
+    try:
+        db.session.execute(destination_statement)
+        saved_destination = db.session.execute(
+            db.select(Destination).filter_by(geoapify_place_id=destination["geoapify_place_id"])
+        ).scalar_one()
+        itinerary = Itinerary(
+            user_id=user_id,
+            destination_id=saved_destination.id,
+            title=saved_destination.city,
+            status="draft",
+        )
+        db.session.add(itinerary)
+        db.session.flush()
+        itinerary_id = itinerary.id
+        db.session.add_all([
+            ItineraryStop(
+                itinerary_id=itinerary_id,
+                provider=stop["provider"],
+                place_id=stop["place_id"],
+                day=stop["day"],
+                position=stop["position"],
+            )
+            for stop in stops
+        ])
+        db.session.commit()
+    except SQLAlchemyError:
+        db.session.rollback()
+        raise
+
+    return itinerary_id
+
+
 @app.route("/itineraries", methods=["POST"])
 @login_required
 def itinerary_create():
+    user_id = get_current_user().id
     intent = request.form.get("intent")
 
     if intent == "advisor":
-        load_advisor_preview(
-            request.form.get("preview_token"),
-            get_current_user().id,
-        )
-    elif intent != "manual":
+        preview = load_advisor_preview(request.form.get("preview_token"), user_id)
+        destination = preview["destination"]
+        stops = preview["stops"]
+    elif intent == "manual":
+        errors, data = validate_destination_request(request.form)
+        if errors:
+            return render_advisor(data, errors=errors, manual=True, status=400)
+        try:
+            destination = api_client.resolve_destination(
+                data["city"], data["country_code"], data["region"],
+            )
+        except api_client.DestinationNotFound:
+            return render_advisor(
+                data, errors={"city": "No matching city was found in that country."},
+                manual=True, status=400,
+            )
+        except api_client.DestinationAmbiguous:
+            return render_advisor(
+                data, errors={"region": "More than one city matched. Enter a region."},
+                manual=True, status=400,
+            )
+        except api_client.AdvisorProviderUnavailable:
+            return render_advisor(
+                data, message="Destination lookup is temporarily unavailable. Try again.",
+                manual=True, status=503,
+            )
+        stops = []
+    else:
         abort(400)
 
-    # Step 2 will persist the verified advisor preview or a manual draft.
-    abort(501)
+    itinerary_id = save_itinerary_draft(user_id, destination, stops)
+    return redirect(url_for("itinerary_detail", itinerary_id=itinerary_id), code=303)
+
+
+def itinerary_stops(itinerary_id):
+    return db.session.scalars(
+        db.select(ItineraryStop).filter_by(itinerary_id=itinerary_id)
+        .order_by(ItineraryStop.day, ItineraryStop.position)
+    ).all()
+
+
+def render_itinerary_detail(itinerary, *, errors=None, status=200):
+    return render_template(
+        "itinerary.html",
+        itinerary=itinerary,
+        destination=db.session.get(Destination, itinerary.destination_id),
+        stops=itinerary_stops(itinerary.id),
+        errors=errors or {},
+    ), status, {"Cache-Control": "private, no-store"}
+
+
+@app.route("/itineraries/<int:itinerary_id>", methods=["GET", "POST"])
+@login_required
+def itinerary_detail(itinerary_id):
+    itinerary = owned_or_404(Itinerary, itinerary_id)
+    if request.method == "GET":
+        return render_itinerary_detail(itinerary)
+
+    if itinerary.status != "draft":
+        abort(409)
+
+    errors, fields = validate_itinerary_edit(request.form)
+    if errors:
+        return render_itinerary_detail(itinerary, errors=errors, status=400)
+
+    day_limit = 2**31 - 1
+    if fields["start_date"] is not None:
+        day_limit = (fields["end_date"] - fields["start_date"]).days + 1
+
+    try:
+        updated = db.session.execute(
+            db.update(Itinerary)
+            .where(
+                Itinerary.id == itinerary_id,
+                Itinerary.user_id == get_current_user().id,
+                Itinerary.status == "draft",
+            )
+            .values(**fields),
+            execution_options={"synchronize_session": False},
+        )
+        if updated.rowcount != 1:
+            db.session.rollback()
+            abort(409)
+
+        stops = itinerary_stops(itinerary_id)
+        try:
+            order = validate_itinerary_stop_order(
+                request.form, {str(stop.id) for stop in stops}, day_limit,
+            )
+        except ValueError as error:
+            db.session.rollback()
+            return render_itinerary_detail(
+                itinerary, errors={"stops": str(error)}, status=400,
+            )
+
+        if any(order[str(stop.id)] != (stop.day, stop.position) for stop in stops):
+            # Free both the old and requested slots before moving any stops into place.
+            occupied_days = {stop.day for stop in stops}
+            occupied_days.update(day for day, _ in order.values())
+            temporary_day = next(
+                day for day in range(1, len(occupied_days) + 2)
+                if day not in occupied_days
+            )
+
+            for position, stop in enumerate(stops, start=1):
+                stop.day = temporary_day
+                stop.position = position
+            db.session.flush()
+
+            for stop in stops:
+                stop.day, stop.position = order[str(stop.id)]
+
+        db.session.commit()
+    except SQLAlchemyError:
+        db.session.rollback()
+        raise
+
+    return redirect(url_for("itinerary_detail", itinerary_id=itinerary_id), code=303)
+
+
+@app.route("/itineraries/<int:itinerary_id>/actions", methods=["POST"])
+@login_required
+def itinerary_action(itinerary_id):
+    itinerary = owned_or_404(Itinerary, itinerary_id)
+    action = request.form.get("action")
+    owned_plan = (
+        Itinerary.id == itinerary.id,
+        Itinerary.user_id == get_current_user().id,
+    )
+
+    if action == "finalize":
+        statement = (
+            db.update(Itinerary)
+            .where(*owned_plan, Itinerary.status == "draft")
+            .values(status="finalized")
+        )
+    elif action == "delete":
+        if request.form.get("confirm_delete") != "yes":
+            return render_itinerary_detail(
+                itinerary,
+                errors={"delete": "Confirm that you want to delete this itinerary."},
+                status=400,
+            )
+        statement = db.delete(Itinerary).where(*owned_plan)
+    else:
+        abort(400)
+
+    try:
+        result = db.session.execute(
+            statement, execution_options={"synchronize_session": False},
+        )
+        if result.rowcount != 1:
+            db.session.rollback()
+            abort(409 if action == "finalize" else 404)
+        db.session.commit()
+    except SQLAlchemyError:
+        db.session.rollback()
+        raise
+
+    if action == "finalize":
+        flash("Itinerary finalized.")
+        return redirect(url_for("itinerary_detail", itinerary_id=itinerary_id), code=303)
+
+    flash("Itinerary deleted.")
+    return redirect(url_for("advisor"), code=303)
 
 
 # ---------- content (from your API) --------------------------------

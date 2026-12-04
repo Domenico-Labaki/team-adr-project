@@ -1,5 +1,6 @@
-"""Server-side validation for sign-up and log-in."""
+"""Server-side validation for application forms."""
 import re
+from datetime import date
 
 EMAIL = re.compile(r"^[\w.+-]+@[\w-]+\.[\w.-]+$")
 
@@ -61,13 +62,11 @@ ADVISOR_MAX_DAYS = 5
 ADVISOR_MAX_STOPS_PER_DAY = 4
 
 
-def validate_advisor_request(form):
+def validate_destination_request(form):
     data = {
         "city": form.get("city", "").strip(),
         "country_code": form.get("country_code", "").strip().upper(),
         "region": form.get("region", "").strip(),
-        "day_count": form.get("day_count", "").strip(),
-        "interests": tuple(dict.fromkeys(form.getlist("interests"))),
     }
     errors = {}
 
@@ -77,6 +76,15 @@ def validate_advisor_request(form):
         errors["country_code"] = "Enter a two-letter country code, such as LB."
     if len(data["region"]) > 120:
         errors["region"] = "Enter a region of up to 120 characters."
+
+    return errors, data
+
+
+def validate_advisor_request(form):
+    errors, data = validate_destination_request(form)
+    data["day_count"] = form.get("day_count", "").strip()
+    data["interests"] = tuple(dict.fromkeys(form.getlist("interests")))
+
     if data["day_count"] not in {str(day) for day in range(1, ADVISOR_MAX_DAYS + 1)}:
         errors["day_count"] = f"Choose between 1 and {ADVISOR_MAX_DAYS} days."
     if set(data["interests"]) - ADVISOR_INTERESTS.keys():
@@ -124,3 +132,73 @@ def validate_advisor_suggestion(payload, day_count, candidates):
         preview.append({"day": day_number, "stops": ordered_stops})
 
     return preview
+
+
+def validate_itinerary_edit(form):
+    title = form.get("title", "").strip()
+    notes = form.get("notes", "").strip()
+    start = form.get("start_date", "").strip()
+    end = form.get("end_date", "").strip()
+    start_date = end_date = None
+    errors = {}
+
+    if not title or len(title) > 120:
+        errors["title"] = "Enter a title of up to 120 characters."
+    if len(notes) > 4000:
+        errors["notes"] = "Keep notes to 4,000 characters or fewer."
+    if "status" in form:
+        errors["status"] = "Use the separate action to change the itinerary status."
+
+    if start or end:
+        try:
+            start_date = date.fromisoformat(start)
+            end_date = date.fromisoformat(end)
+        except ValueError:
+            errors["dates"] = "Enter two valid dates or leave both blank."
+        else:
+            if end_date < start_date:
+                errors["dates"] = "The end date must be on or after the start date."
+
+    return errors, {
+        "title": title,
+        "notes": notes or None,
+        "start_date": start_date,
+        "end_date": end_date,
+    }
+
+
+def validate_itinerary_stop_order(form, owned_stop_ids, day_limit):
+    stop_ids = form.getlist("stop_id")
+    days = form.getlist("day")
+    positions = form.getlist("position")
+
+    if (
+        len(stop_ids) != len(owned_stop_ids)
+        or set(stop_ids) != owned_stop_ids
+        or len(days) != len(stop_ids)
+        or len(positions) != len(stop_ids)
+    ):
+        raise ValueError("Submit each stop in this itinerary exactly once.")
+
+    order = {}
+    positions_by_day = {}
+
+    for stop_id, day_text, position_text in zip(stop_ids, days, positions):
+        if not all(
+            re.fullmatch(r"[1-9][0-9]{0,9}", value)
+            for value in (day_text, position_text)
+        ):
+            raise ValueError("Days and positions must be positive whole numbers.")
+
+        day, position = int(day_text), int(position_text)
+        if day > day_limit or position > len(stop_ids):
+            raise ValueError("A stop falls outside the itinerary's days or positions.")
+
+        order[stop_id] = (day, position)
+        positions_by_day.setdefault(day, []).append(position)
+
+    for slots in positions_by_day.values():
+        if sorted(slots) != list(range(1, len(slots) + 1)):
+            raise ValueError("Positions on each day must start at 1 and have no gaps or duplicates.")
+
+    return order

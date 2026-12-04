@@ -1,0 +1,96 @@
+{% extends "base.html" %}
+{% block title %}{{ itinerary.title }}: Brom el ARD{% endblock %}
+{% block content %}
+<h1>{{ itinerary.title }}</h1>
+<p>{{ destination.city }}, {{ destination.country }}</p>
+<p>Status: {{ itinerary.status | capitalize }}</p>
+
+{% if errors %}
+  <ul role="alert">
+    {% for message in errors.values() %}
+      <li>{{ message }}</li>
+    {% endfor %}
+  </ul>
+{% endif %}
+
+{% if itinerary.status == "draft" %}
+  <form method="post"
+        action="{{ url_for('itinerary_detail', itinerary_id=itinerary.id) }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+    <label for="title">Title</label>
+    <input id="title" name="title" maxlength="120" required
+           value="{{ itinerary.title }}">
+
+    <label for="start-date">Start date</label>
+    <input type="date" id="start-date" name="start_date"
+           value="{{ itinerary.start_date or '' }}">
+
+    <label for="end-date">End date</label>
+    <input type="date" id="end-date" name="end_date"
+           value="{{ itinerary.end_date or '' }}">
+
+    <label for="notes">Notes</label>
+    <textarea id="notes" name="notes" maxlength="4000">{{ itinerary.notes or '' }}</textarea>
+
+    {% if stops %}
+      <fieldset>
+        <legend>Stop order</legend>
+        {% for stop in stops %}
+          <p>
+            <input type="hidden" name="stop_id" value="{{ stop.id }}">
+            <span>{{ stop.provider }} · {{ stop.place_id }}</span>
+
+            <label for="day-{{ stop.id }}">Day</label>
+            <input type="number" id="day-{{ stop.id }}" name="day"
+                   min="1" required value="{{ stop.day }}">
+
+            <label for="position-{{ stop.id }}">Position</label>
+            <input type="number" id="position-{{ stop.id }}" name="position"
+                   min="1" required value="{{ stop.position }}">
+          </p>
+        {% endfor %}
+      </fieldset>
+    {% endif %}
+
+    <button type="submit">Save changes</button>
+  </form>
+{% endif %}
+
+{% if itinerary.status == "draft" %}
+  <form method="post"
+        action="{{ url_for('itinerary_action', itinerary_id=itinerary.id) }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="action" value="finalize">
+    <button type="submit">Finalize itinerary</button>
+  </form>
+{% endif %}
+
+<form method="post"
+      action="{{ url_for('itinerary_action', itinerary_id=itinerary.id) }}">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <input type="hidden" name="action" value="delete">
+
+  <label>
+    <input type="checkbox" name="confirm_delete" value="yes" required>
+    Confirm deletion of this itinerary and its stops
+  </label>
+
+  <button type="submit">Delete itinerary</button>
+</form>
+
+{% for day, day_stops in stops | groupby("day") %}
+  <h2>Day {{ day }}</h2>
+  <ol>
+    {% for stop in day_stops %}
+      <li>
+        <a href="{{ url_for('place_page', provider=stop.provider, place_id=stop.place_id) }}">
+          {{ stop.provider }} · {{ stop.place_id }}
+        </a>
+      </li>
+    {% endfor %}
+  </ol>
+{% else %}
+  <p>No stops added yet.</p>
+{% endfor %}
+{% endblock %}

@@ -7,7 +7,8 @@ from unittest.mock import Mock, patch
 import requests
 from flask import template_rendered
 from itsdangerous import TimestampSigner, URLSafeTimedSerializer
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, event
+from sqlalchemy.exc import IntegrityError
 
 import api_client
 from app import ADVISOR_PREVIEW_SALT, app, db, limiter
@@ -77,6 +78,10 @@ class AdvisorTests(unittest.TestCase):
         engine = create_engine("sqlite:///:memory:")
         self.addCleanup(engine.dispose)
 
+        @event.listens_for(engine, "connect")
+        def enable_test_foreign_keys(connection, _record):
+            connection.execute("PRAGMA foreign_keys = ON").close()
+
         # Keep this test database separate even when DATABASE_URL is configured.
         with app.app_context():
             self.enterContext(patch.dict(db.engines, {None: engine}))
@@ -91,7 +96,7 @@ class AdvisorTests(unittest.TestCase):
             self.active, self.inactive, self.second = (user.id for user in users)
         limiter.reset()
 
-    def tearDown(self):
+    def assert_no_saved_plans(self):
         with app.app_context():
             for model in (Destination, Itinerary, ItineraryStop):
                 count = db.session.scalar(db.select(db.func.count()).select_from(model))
@@ -108,15 +113,8 @@ class AdvisorTests(unittest.TestCase):
     def submit(self, client, csrf, **values):
         return client.post("/advisor", data={**FORM, **values, "csrf_token": csrf})
 
-    def test_itinerary_create_verifies_the_signed_preview(self):
-        owner, csrf = self.client_for(self.active)
-        other, other_csrf = self.client_for(self.second)
-        guest, guest_csrf = self.client_for()
-
-        serializer = URLSafeTimedSerializer(
-            app.secret_key, salt=ADVISOR_PREVIEW_SALT
-        )
-        payload = {
+    def draft_preview(self):
+        return {
             "user_id": self.active,
             "destination": {
                 "geoapify_place_id": "geocode-fixture",
@@ -128,13 +126,22 @@ class AdvisorTests(unittest.TestCase):
             },
             "stops": [
                 {
-                    "provider": "geoapify",
-                    "place_id": "museum-42",
-                    "day": 1,
-                    "position": 1,
-                }
+                    "provider": "geoapify", "place_id": "garden-42",
+                    "day": 1, "position": 1,
+                },
+                {
+                    "provider": "geoapify", "place_id": "museum-42",
+                    "day": 1, "position": 2,
+                },
             ],
         }
+
+    def test_itinerary_create_rejects_unverified_previews(self):
+        owner, csrf = self.client_for(self.active)
+        other, other_csrf = self.client_for(self.second)
+        guest, guest_csrf = self.client_for()
+        serializer = URLSafeTimedSerializer(app.secret_key, salt=ADVISOR_PREVIEW_SALT)
+        payload = self.draft_preview()
         token = serializer.dumps(payload)
         with patch.object(TimestampSigner, "get_timestamp", return_value=1):
             expired = serializer.dumps(payload)
@@ -166,8 +173,261 @@ class AdvisorTests(unittest.TestCase):
                 })
                 self.assertEqual(result.status_code, 400)
 
-        accepted = owner.post("/itineraries", data={**form, "csrf_token": csrf})
-        self.assertEqual(accepted.status_code, 501)
+        self.assert_no_saved_plans()
+
+    def test_advisor_draft_saves_canonical_destination_and_ordered_stops(self):
+        owner, csrf = self.client_for(self.active)
+        other, _ = self.client_for(self.second)
+        preview = self.draft_preview()
+        serializer = URLSafeTimedSerializer(app.secret_key, salt=ADVISOR_PREVIEW_SALT)
+        with (
+            patch.object(api_client, "resolve_destination") as resolve,
+            patch.object(api_client, "search_places") as search,
+            patch.object(api_client, "generate_advisor_suggestion") as generate,
+        ):
+            saved = owner.post("/itineraries", data={
+                "intent": "advisor", "preview_token": serializer.dumps(preview),
+                "csrf_token": csrf, "city": "Ignored", "user_id": self.second,
+            })
+            self.assertEqual(saved.status_code, 303)
+            detail = owner.get(saved.location)
+            self.assertEqual(detail.status_code, 200)
+            self.assertIn("Status: Draft", detail.text)
+            self.assertLess(detail.text.index("garden-42"), detail.text.index("museum-42"))
+            self.assertEqual(other.get(saved.location).status_code, 404)
+            resolve.assert_not_called()
+            search.assert_not_called()
+            generate.assert_not_called()
+
+        with app.app_context():
+            itinerary = db.session.execute(db.select(Itinerary)).scalar_one()
+            destination = db.session.get(Destination, itinerary.destination_id)
+            stops = db.session.scalars(
+                db.select(ItineraryStop).filter_by(itinerary_id=itinerary.id)
+                .order_by(ItineraryStop.day, ItineraryStop.position)
+            ).all()
+            self.assertEqual((itinerary.user_id, itinerary.status), (self.active, "draft"))
+            self.assertEqual((destination.geoapify_place_id, destination.city), ("geocode-fixture", "Beirut"))
+            self.assertEqual(
+                [(stop.provider, stop.place_id, stop.day, stop.position) for stop in stops],
+                [("geoapify", "garden-42", 1, 1), ("geoapify", "museum-42", 1, 2)],
+            )
+
+    def test_owner_can_finalize_and_delete_an_itinerary(self):
+        owner, csrf = self.client_for(self.active)
+        other, other_csrf = self.client_for(self.second)
+        serializer = URLSafeTimedSerializer(app.secret_key, salt=ADVISOR_PREVIEW_SALT)
+        created = owner.post("/itineraries", data={
+            "intent": "advisor",
+            "preview_token": serializer.dumps(self.draft_preview()),
+            "csrf_token": csrf,
+        })
+        self.assertEqual(created.status_code, 303)
+        detail_url = created.location
+        action_url = f"{detail_url}/actions"
+
+        finalize = {"action": "finalize"}
+        delete = {"action": "delete", "confirm_delete": "yes"}
+
+        self.assertEqual(owner.get(action_url).status_code, 405)
+        for form in (finalize, delete):
+            with self.subTest(action=form["action"]):
+                self.assertEqual(owner.post(action_url, data=form).status_code, 400)
+                forbidden = other.post(action_url, data={**form, "csrf_token": other_csrf})
+                self.assertEqual(forbidden.status_code, 404)
+
+        unconfirmed = owner.post(action_url, data={
+            "action": "delete", "csrf_token": csrf,
+        })
+        self.assertEqual(unconfirmed.status_code, 400)
+        self.assertIn("Confirm that you want to delete", unconfirmed.text)
+        self.assertIn("Status: Draft", owner.get(detail_url).text)
+
+        finalized = owner.post(action_url, data={**finalize, "csrf_token": csrf})
+        self.assertEqual(finalized.status_code, 303)
+        self.assertEqual(finalized.location, detail_url)
+        detail = owner.get(detail_url)
+        self.assertIn("Status: Finalized", detail.text)
+        self.assertIn("garden-42", detail.text)
+        self.assertNotIn("Save changes", detail.text)
+        self.assertNotIn("Finalize itinerary", detail.text)
+        self.assertEqual(
+            owner.post(action_url, data={**finalize, "csrf_token": csrf}).status_code,
+            409,
+        )
+        self.assertEqual(
+            owner.post(detail_url, data={"title": "Changed", "csrf_token": csrf}).status_code,
+            409,
+        )
+
+        deleted = owner.post(action_url, data={**delete, "csrf_token": csrf})
+        self.assertEqual(deleted.status_code, 303)
+        self.assertEqual(deleted.location, "/advisor")
+        self.assertEqual(owner.get(detail_url).status_code, 404)
+
+        with app.app_context():
+            self.assertEqual(
+                db.session.scalar(db.select(db.func.count()).select_from(Itinerary)), 0,
+            )
+            self.assertEqual(
+                db.session.scalar(db.select(db.func.count()).select_from(ItineraryStop)), 0,
+            )
+            self.assertEqual(
+                db.session.scalar(db.select(db.func.count()).select_from(Destination)), 1,
+            )
+
+    def test_manual_draft_reuses_canonical_destination_without_stops(self):
+        owner, csrf = self.client_for(self.active)
+        destination = self.draft_preview()["destination"]
+        with app.app_context():
+            existing = Destination(**destination, is_featured=True, description="Featured city")
+            db.session.add(existing)
+            db.session.commit()
+
+        with patch.object(api_client, "resolve_destination", return_value=destination) as resolve:
+            saved = owner.post("/itineraries", data={
+                "intent": "manual", "csrf_token": csrf,
+                "city": " Beirut ", "country_code": "lb", "region": " Beirut ",
+            })
+            self.assertEqual(saved.status_code, 303)
+            resolve.assert_called_once_with("Beirut", "LB", "Beirut")
+
+        detail = owner.get(saved.location)
+        self.assertIn("No stops added yet.", detail.text)
+        with app.app_context():
+            existing = db.session.execute(db.select(Destination)).scalar_one()
+            itinerary = db.session.execute(db.select(Itinerary)).scalar_one()
+            self.assertEqual(itinerary.destination_id, existing.id)
+            self.assertEqual(itinerary.status, "draft")
+            self.assertTrue(existing.is_featured)
+            self.assertEqual(existing.description, "Featured city")
+            self.assertEqual(db.session.scalar(db.select(db.func.count()).select_from(ItineraryStop)), 0)
+
+    def test_manual_draft_destination_errors_leave_database_unchanged(self):
+        owner, csrf = self.client_for(self.active)
+        form = {"intent": "manual", "csrf_token": csrf, "city": "Beirut", "country_code": "LB"}
+        with patch.object(api_client, "resolve_destination") as resolve:
+            invalid = owner.post("/itineraries", data={**form, "country_code": "LEB"})
+            self.assertEqual(invalid.status_code, 400)
+            resolve.assert_not_called()
+
+            for error, status, message in (
+                (api_client.DestinationNotFound, 400, "No matching city"),
+                (api_client.DestinationAmbiguous, 400, "More than one city matched"),
+                (api_client.AdvisorProviderUnavailable, 503, "Destination lookup is temporarily unavailable"),
+            ):
+                with self.subTest(error=error):
+                    resolve.side_effect = error
+                    result = owner.post("/itineraries", data=form)
+                    self.assertEqual(result.status_code, status)
+                    self.assertIn(message, result.text)
+        self.assert_no_saved_plans()
+
+    def test_stop_insert_failure_rolls_back_new_destination_and_draft(self):
+        owner, csrf = self.client_for(self.active)
+        serializer = URLSafeTimedSerializer(app.secret_key, salt=ADVISOR_PREVIEW_SALT)
+
+        def fail_stop_insert(mapper, connection, stop):
+            raise IntegrityError(None, None, Exception("fixture stop insert failure"))
+
+        event.listen(ItineraryStop, "before_insert", fail_stop_insert)
+        self.addCleanup(event.remove, ItineraryStop, "before_insert", fail_stop_insert)
+        result = owner.post("/itineraries", data={
+            "intent": "advisor", "csrf_token": csrf,
+            "preview_token": serializer.dumps(self.draft_preview()),
+        })
+        self.assertEqual(result.status_code, 500)
+        self.assert_no_saved_plans()
+
+    def test_owner_can_swap_stops_and_rejected_edits_preserve_the_draft(self):
+        owner, csrf = self.client_for(self.active)
+        other, other_csrf = self.client_for(self.second)
+        serializer = URLSafeTimedSerializer(app.secret_key, salt=ADVISOR_PREVIEW_SALT)
+        preview = self.draft_preview()
+        created = owner.post("/itineraries", data={
+            "intent": "advisor", "preview_token": serializer.dumps(preview),
+            "csrf_token": csrf,
+        })
+        self.assertEqual(created.status_code, 303)
+        detail_url = created.location
+
+        other_draft = other.post("/itineraries", data={
+            "intent": "advisor",
+            "preview_token": serializer.dumps({**preview, "user_id": self.second}),
+            "csrf_token": other_csrf,
+        })
+        self.assertEqual(other_draft.status_code, 303)
+
+        with app.app_context():
+            draft_id = db.session.execute(
+                db.select(Itinerary.id).filter_by(user_id=self.active)
+            ).scalar_one()
+            stop_ids = [
+                str(stop_id) for stop_id in db.session.scalars(
+                    db.select(ItineraryStop.id)
+                    .filter_by(itinerary_id=draft_id)
+                    .order_by(ItineraryStop.position)
+                )
+            ]
+            foreign_stop_id = db.session.scalar(
+                db.select(ItineraryStop.id)
+                .join(Itinerary, Itinerary.id == ItineraryStop.itinerary_id)
+                .where(Itinerary.user_id == self.second)
+                .order_by(ItineraryStop.id)
+            )
+
+        edit = {
+            "csrf_token": csrf,
+            "title": "Weekend in Beirut",
+            "notes": "Start at the museum.",
+            "start_date": "2026-12-05",
+            "end_date": "2026-12-06",
+            "stop_id": stop_ids,
+            "day": ["1", "1"],
+            "position": ["2", "1"],
+        }
+        self.assertEqual(
+            other.post(detail_url, data={**edit, "csrf_token": other_csrf}).status_code,
+            404,
+        )
+        self.assertEqual(owner.post(detail_url, data={**edit, "csrf_token": ""}).status_code, 400)
+
+        saved = owner.post(detail_url, data=edit)
+        self.assertEqual(saved.status_code, 303)
+        detail = owner.get(saved.location)
+        self.assertIn("Weekend in Beirut", detail.text)
+        self.assertIn("Status: Draft", detail.text)
+
+        for changes in (
+            {"end_date": "2026-12-04"},
+            {"day": ["1", "3"]},
+            {"position": ["1", "1"]},
+            {"stop_id": [stop_ids[0], str(foreign_stop_id)]},
+            {"status": "finalized"},
+        ):
+            with self.subTest(changes=changes):
+                rejected = owner.post(detail_url, data={
+                    **edit, "title": "Should not be saved", **changes,
+                })
+                self.assertEqual(rejected.status_code, 400)
+
+        with app.app_context():
+            draft = db.session.get(Itinerary, draft_id)
+            stops = db.session.scalars(
+                db.select(ItineraryStop)
+                .filter_by(itinerary_id=draft_id)
+                .order_by(ItineraryStop.position)
+            ).all()
+            self.assertEqual(draft.title, "Weekend in Beirut")
+            self.assertEqual(draft.notes, "Start at the museum.")
+            self.assertEqual(draft.start_date.isoformat(), "2026-12-05")
+            self.assertEqual(draft.end_date.isoformat(), "2026-12-06")
+            self.assertEqual(draft.status, "draft")
+            self.assertEqual([str(stop.id) for stop in stops], stop_ids[::-1])
+            self.assertEqual(
+                [(stop.place_id, stop.day, stop.position) for stop in stops],
+                [("museum-42", 1, 1), ("garden-42", 1, 2)],
+            )
 
     def test_access_csrf_and_validation_run_before_provider_calls(self):
         with patch.object(api_client.requests, "get") as get, patch.object(api_client.requests, "post") as post:
@@ -229,6 +489,7 @@ class AdvisorTests(unittest.TestCase):
             self.assertEqual(detail.status_code, 200)
             self.assertIn("Garden", detail.get_data(as_text=True))
             self.assertEqual(get.call_args.kwargs["params"]["id"], "garden-42")
+        self.assert_no_saved_plans()
 
     def test_geoapify_resolution_handles_wrong_country_ambiguity_and_invalid_data(self):
         foreign = {**GEOCODE_RESULT, "country_code": "us", "place_id": "foreign"}
