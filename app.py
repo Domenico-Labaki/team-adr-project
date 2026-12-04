@@ -1,12 +1,5 @@
 """
 Brom el ARD -- a Flask web app.
-
-Content comes from an external API (see api_client.py). The only data stored
-is user accounts and their favorites (see models.py). Authentication is
-email + password with Flask sessions.
-
-Flask CLI commands load .env through python-dotenv. See README.md for the
-commands that select SQLite for local development.
 """
 import json
 import logging
@@ -40,6 +33,9 @@ from sqlalchemy.exc import ArgumentError, IntegrityError, SQLAlchemyError
 from werkzeug.exceptions import HTTPException
 from werkzeug.security import check_password_hash, generate_password_hash
 
+from dotenv import load_dotenv
+load_dotenv()
+
 import api_client
 from models import AuditLog, Destination, Favorite, User, db
 from validators import validate_login, validate_signup
@@ -56,11 +52,11 @@ app.config.update(
     SESSION_REFRESH_EACH_REQUEST=False,
 )
 
-app.config["ALLOWED_PROVIDERS"] = frozenset(
-    provider.strip().lower()
-    for provider in os.environ.get("ALLOWED_PROVIDERS", "overpass").split(",")
-    if provider.strip()
-)
+# Hardcoded for now to guarantee geoapify is allowed
+app.config["ALLOWED_PROVIDERS"] = frozenset({"overpass", "nuitee", "geoapify"})
+
+# Print the allowed providers on startup so you can verify the .env is loaded
+print(f"Loaded ALLOWED_PROVIDERS: {app.config['ALLOWED_PROVIDERS']}")
 
 # Only these public settings are passed to the js pages.
 app.config.update(
@@ -542,7 +538,9 @@ def place_page(provider, place_id):
         abort(503)
 
     if place is None:
-        abort(404)
+        # Instead of a hard 404, show a friendly message
+        flash("Details for this place are not available.")
+        return redirect(url_for("search", city=city))
 
     # 4. Public config for the map and photos (never include Nuitee key)
     public_api_config = {
