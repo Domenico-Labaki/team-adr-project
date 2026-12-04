@@ -226,7 +226,7 @@ async function loadPlaces(latitude, longitude, city, country) {
         // Loop through places and fetch the image BEFORE building the card
         for (let i = 0; i < data.places.length; i++) {
             const place = data.places[i];
-            
+
             // Fetch the image
             const imageUrl = await getPlaceImage(place.name, city, country);
 
@@ -264,10 +264,11 @@ async function loadPlaces(latitude, longitude, city, country) {
             }
 
             const detailsLink = document.createElement("a");
-            const provider = encodeURIComponent(place.provider || "overpass");
-            const placeId = encodeURIComponent(place.id);
-            const cityQuery = encodeURIComponent(city);
-            detailsLink.href = `/place/${provider}/${placeId}?city=${cityQuery}`;
+            const detailUrl = new URL(place.detail_url, window.location.origin);
+            if (city) {
+                detailUrl.searchParams.set("city", city);
+            }
+            detailsLink.href = detailUrl.href;
             detailsLink.textContent = "View details";
             detailsLink.className = "details-link";
             card.appendChild(detailsLink);

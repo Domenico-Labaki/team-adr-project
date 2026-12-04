@@ -3,7 +3,7 @@
 {% block content %}
 <h1>My Favorites</h1>
 {% if favorites %}
-  <div class="cards">
+  <div class="cards favorites-cards">
     {% for f in favorites %}
       <div class="card">
         <span>Saved place ({{ f.provider }} · {{ f.place_id }})</span>

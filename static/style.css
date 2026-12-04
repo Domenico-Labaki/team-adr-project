@@ -428,4 +428,4 @@ button:disabled, .btn:disabled { opacity:.55; cursor:not-allowed; }
 .place-source { font-size:.85rem; color:#64748b; }
 
 /* Favorites: "View details" link inside each card, same side padding as the card text, natural width */
-.card > .btn { margin:0 .6rem .5rem; align-self:flex-start; }
+.favorites-cards .card > .btn { margin:0 .6rem .5rem; align-self:flex-start; }

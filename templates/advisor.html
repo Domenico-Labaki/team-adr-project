@@ -1,0 +1,93 @@
+{% extends "base.html" %}
+{% block title %}Trip advisor{% endblock %}
+{% block content %}
+<h1>Trip advisor</h1>
+
+{% if message %}
+  <p role="alert">{{ message }}</p>
+{% endif %}
+
+{% if errors %}
+  <ul class="error" role="alert">
+    {% for error in errors.values() %}<li>{{ error }}</li>{% endfor %}
+  </ul>
+{% endif %}
+
+{% if manual %}
+  <h2>Start a manual itinerary</h2>
+{% endif %}
+
+<form method="post" action="{{ draft_action if manual and draft_action else url_for('advisor') }}">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  {% if manual and draft_action %}
+    <input type="hidden" name="intent" value="manual">
+  {% endif %}
+
+  <label for="city">City</label>
+  <input id="city" name="city" value="{{ data.city }}" maxlength="120" required>
+
+  <label for="country-code">Country code</label>
+  <input id="country-code" name="country_code" value="{{ data.country_code }}"
+         placeholder="LB" maxlength="2" pattern="[A-Za-z]{2}" required>
+
+  <label for="region">Region (optional)</label>
+  <input id="region" name="region" value="{{ data.region }}" maxlength="120">
+
+  {% if not manual %}
+    <label for="day-count">Days</label>
+    <input id="day-count" type="number" name="day_count"
+           min="1" max="{{ max_days }}" value="{{ data.day_count }}" required>
+
+    <fieldset>
+      <legend>Interests</legend>
+      {% for value, label in interests.items() %}
+        <label>
+          <input type="checkbox" name="interests" value="{{ value }}"
+                 {% if value in data.interests %}checked{% endif %}>
+          {{ label }}
+        </label>
+      {% endfor %}
+    </fieldset>
+
+    <button type="submit">Generate suggestion</button>
+  {% elif draft_action %}
+    <button type="submit">Start draft</button>
+  {% else %}
+    <p>Draft saving will be available once the itinerary editor is connected.</p>
+    <a href="{{ url_for('advisor', city=data.city, country_code=data.country_code, region=data.region) }}">
+      Back to the advisor
+    </a>
+  {% endif %}
+</form>
+
+{% if not manual %}
+  <p>
+    <a href="{{ url_for('advisor', manual=1, city=data.city, country_code=data.country_code, region=data.region) }}">
+      Plan manually
+    </a>
+  </p>
+{% endif %}
+
+{% if preview %}
+  <section aria-labelledby="advisor-preview">
+    <h2 id="advisor-preview">Suggested itinerary for {{ destination.city }}</h2>
+    {% for day in preview %}
+      <h3>Day {{ day.day }}</h3>
+      <ol>
+        {% for stop in day.stops %}
+          <li><a href="{{ url_for('place_page', provider=stop.provider, place_id=stop.place_id) }}">{{ stop.name }}</a> · {{ stop.category }}</li>
+        {% endfor %}
+      </ol>
+    {% endfor %}
+
+    {% if draft_action %}
+      <form method="post" action="{{ draft_action }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="intent" value="advisor">
+        <input type="hidden" name="preview_token" value="{{ preview_token }}">
+        <button type="submit">Save as draft</button>
+      </form>
+    {% endif %}
+  </section>
+{% endif %}
+{% endblock %}

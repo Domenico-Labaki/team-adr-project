@@ -48,6 +48,10 @@ implement** (see the "Sessions & Login" slides).
   restarts, and it is separate from the starter `app.db`.
 - Run `flask init-db` before the first startup. It creates missing tables and
   preserves existing data. Changes to existing tables require a migration.
+- For an existing SQLite or PostgreSQL database, run
+  `python -m flask --app app upgrade-place-providers` against the intended
+  database before enabling Geoapify favorites or itinerary stops. Keep existing
+  entries in `ALLOWED_PROVIDERS` and add `geoapify` if the variable is set.
 
 ## Environment variables
 
@@ -57,9 +61,9 @@ directory. Environment variables already set in your shell or on the command
 line take precedence over values in `.env`. Git ignores `.env`.
 
 Copy the API settings from `.env.example` into your ignored `.env`, and set
-`GEOAPIFY_API_KEY` to your browser map key. API URLs have the defaults shown in
-`.env.example`; the key has no default. Without a key, weather and places still
-load, and the map displays an unavailable message.
+`GEOAPIFY_API_KEY` to a key configured for map tiles, Places, Place Details, and
+Geocoding. API URLs have the defaults shown in `.env.example`; the key has no
+default. Weather can still load when the Geoapify calls are unavailable.
 
 Geoapify, Open-Meteo geocoding/forecast, and Wikipedia settings are serialized
 into the destination page for direct browser requests. The Geoapify key remains
