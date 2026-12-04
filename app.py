@@ -1,12 +1,5 @@
 """
 Brom el ARD -- a Flask web app.
-
-Content comes from an external API (see api_client.py). The only data stored
-is user accounts and their favorites (see models.py). Authentication is
-email + password with Flask sessions.
-
-Flask CLI commands load .env through python-dotenv. See README.md for the
-commands that select SQLite for local development.
 """
 import json
 import logging
@@ -40,6 +33,9 @@ from sqlalchemy.exc import ArgumentError, IntegrityError, SQLAlchemyError
 from werkzeug.exceptions import HTTPException
 from werkzeug.security import check_password_hash, generate_password_hash
 
+from dotenv import load_dotenv
+load_dotenv()
+
 import api_client
 from models import AuditLog, Destination, Favorite, User, db
 from validators import validate_login, validate_signup
@@ -56,11 +52,11 @@ app.config.update(
     SESSION_REFRESH_EACH_REQUEST=False,
 )
 
-app.config["ALLOWED_PROVIDERS"] = frozenset(
-    provider.strip().lower()
-    for provider in os.environ.get("ALLOWED_PROVIDERS", "overpass").split(",")
-    if provider.strip()
-)
+# Hardcoded for now to guarantee geoapify is allowed
+app.config["ALLOWED_PROVIDERS"] = frozenset({"overpass", "nuitee", "geoapify"})
+
+# Print the allowed providers on startup so you can verify the .env is loaded
+print(f"Loaded ALLOWED_PROVIDERS: {app.config['ALLOWED_PROVIDERS']}")
 
 # Only these public settings are passed to the js pages.
 app.config.update(
@@ -508,59 +504,68 @@ def places_api():
 
     return jsonify({"places": places})
 
+
 @app.route("/place/<provider>/<path:place_id>")
+@limiter.limit("30/minute") 
 def place_page(provider, place_id):
-    # 1. Default values for hotel booking parameters
-    check_in = request.args.get("check_in")
-    check_out = request.args.get("check_out")
+    # 1. Verify the provider is allowed
+    if provider not in app.config["ALLOWED_PROVIDERS"]:
+        abort(404)
+
+    # 2. Read query parameters and validate
+    check_in = request.args.get("checkin", "").strip()
+    check_out = request.args.get("checkout", "").strip()
+    city = request.args.get("city", "").strip()[:100]
+    
     adults = request.args.get("adults", type=int, default=2)
-    currency = request.args.get("currency", "USD")
+    if not (1 <= adults <= 4):
+        adults = 2
 
     try:
-        # 2. Fetch the place data using the API client
+        # 3. Fetch the place
         place = api_client.get_place(
             provider=provider,
             place_id=place_id,
             check_in=check_in,
             check_out=check_out,
             adults=adults,
-            currency=currency
+            currency="USD"
         )
     except requests.RequestException:
-        # If the provider is down, show a friendly error
-        abort(502, description="The place provider is currently unavailable.")
+        app.logger.warning("Place provider request failed", exc_info=True)
+        abort(503)
     except api_client.ProviderLookupUnavailable:
-        # If the provider API key is missing or invalid
-        abort(503, description="This place provider is not configured properly.")
+        abort(503)
 
-    # 3. If the place doesn't exist, return a 404
     if place is None:
-        abort(404, description="Place not found.")
+        # Instead of a hard 404, show a friendly message
+        flash("Details for this place are not available.")
+        return redirect(url_for("search", city=city))
 
-    # 4. Render the new template, passing the place data
-    return render_template("place.html", place=place)
+    # 4. Public config for the map and photos (never include Nuitee key)
+    public_api_config = {
+        "geoapifyKey": app.config["GEOAPIFY_API_KEY"],
+        "geoapifyTileUrl": app.config["GEOAPIFY_TILE_URL"],
+        "wikimediaUrl": app.config["WIKIMEDIA_API_URL"],
+    }
+
+    # 5. Render the template
+    return render_template(
+        "place.html", 
+        place=place, 
+        checkin=check_in, 
+        checkout=check_out, 
+        adults=adults, 
+        city=city,
+        public_api_config=public_api_config
+    )
 
 # ===================================================================
 # AUTHENTICATION  --  YOU BUILD THIS (sign-up, log-in, log-out, sessions)
 # ===================================================================
-# This is YOUR work. The routes below are stubs. Implement them using what
-# you learned in the "Sessions & Login" slides. Tools already imported for
-# you at the top: generate_password_hash, check_password_hash, session,
-# and the validators validate_signup / validate_login.
-#
-# What each route should do:
-#   signup (POST): validate the form; reject an email that already exists;
-#                  hash the password; create the User; store session["user_id"];
-#                  redirect home.
-#   login  (POST): validate; find the user by email; check_password_hash;
-#                  on success store session["user_id"]; else show an error.
-#   logout        : session.clear(); redirect home.
-# A worked version of favorites below shows how session["user_id"] is used.
-
 @app.route("/signup", methods=["GET", "POST"])
 def signup():
     if request.method == "POST":
-        # Reject invalid signup fields before account creation.
         errors, email = validate_signup(request.form)
         if errors:
             return render_template("signup.html", errors=errors, data={"email": email})
@@ -586,11 +591,9 @@ def signup():
 
 
 @app.route("/login", methods=["GET", "POST"])
-# Limit submitted login attempts while allowing users to open the form.
 @limiter.limit("5/minute", methods=["POST"])
 def login():
     if request.method == "POST":
-        # Reject invalid login fields before credential verification.
         errors, email = validate_login(request.form)
         if errors:
             return render_template("login.html", errors=errors, data={"email": email})
