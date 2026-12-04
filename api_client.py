@@ -28,7 +28,8 @@ OVERPASS = "overpass"
 NUITEE = "nuitee"
 
 # ID Patterns
-OSM_ID_PATTERN = re.compile(r"(node|way|relation)-([1-9][0-9]{0,15})")
+# Allow any number, so IDs starting with 0 or very long IDs work
+OSM_ID_PATTERN = re.compile(r"(node|way|relation)-(\d+)")
 NUITEE_ID_PATTERN = re.compile(r"[A-Za-z0-9_-]{1,40}")
 CURRENCY_PATTERN = re.compile(r"[A-Z]{3}")
 
@@ -195,7 +196,7 @@ def _run_overpass(query):
                 response = requests.post(
                     url,
                     data={"data": query},
-                    timeout=(5, 30),
+                    timeout=10,
                     headers={"User-Agent": "BromElArd/1.0 (travel discovery app)"},
                 )
                 if response.status_code in (502, 503):
@@ -297,17 +298,11 @@ def _fetch_nearby_places(latitude, longitude, radius):
     if not geoapify_key:
         raise requests.RequestException("Geoapify API key is not configured.")
 
-    # Geoapify's official Places API endpoint
     url = "https://api.geoapify.com/v2/places"
     
     params = {
-        # Categories we want: attractions, restaurants, cafes, hotels
-        "categories": "tourism.attraction,tourism.sights,catering.restaurant,catering.cafe,tourism.accommodation",
-        # Center point and radius (in meters)
+        "categories": "tourism.attraction,tourism.sights,catering.restaurant,catering.cafe,accommodation.hotel",
         "filter": f"circle:{longitude},{latitude},{radius}",
-        # Bias results towards the center point
-        "bias": f"proximity:{longitude},{latitude}",
-        # Limit to 12 results like the Overpass version
         "limit": 12,
         "apiKey": geoapify_key,
     }
@@ -327,59 +322,72 @@ def _fetch_nearby_places(latitude, longitude, radius):
         if not name:
             continue
 
-        # Determine the place type based on Geoapify categories
+        # Extract the OSM ID so it works with ALLOWED_PROVIDERS=overpass
+        raw = properties.get("datasource", {}).get("raw", {})
+        osm_type = raw.get("osm_type")  # Geoapify sends "n", "w", or "r"
+        osm_id = raw.get("osm_id")      # e.g. 123456
+
+        if not osm_type or not osm_id:
+            continue # Skip if we can't link to the details page
+
+        # Translate Geoapify's short type to the full word Overpass expects
+        type_map = {"n": "node", "w": "way", "r": "relation"}
+        full_osm_type = type_map.get(osm_type, osm_type)
+
+        place_id = f"{full_osm_type}-{osm_id}"
+        provider = "overpass" 
+
+        # Determine place type
         categories = properties.get("categories", [])
         place_type = "Place to visit"
-        if any("restaurant" in c for c in categories):
-            place_type = "Restaurant"
-        elif any("cafe" in c for c in categories):
-            place_type = "Cafe"
-        elif any("hotel" in c or "accommodation" in c for c in categories):
-            place_type = "Hotel"
-        elif any("museum" in c for c in categories):
-            place_type = "Museum"
-        elif any("attraction" in c or "sights" in c for c in categories):
-            place_type = "Attraction"
+        if any("restaurant" in c for c in categories): place_type = "Restaurant"
+        elif any("cafe" in c for c in categories): place_type = "Cafe"
+        elif any("hotel" in c for c in categories): place_type = "Hotel"
+        elif any("museum" in c for c in categories): place_type = "Museum"
+        elif any("attraction" in c or "sights" in c for c in categories): place_type = "Attraction"
 
-        # Build details string
         details = []
         if properties.get("address_line2"):
             details.append(properties["address_line2"])
-        if properties.get("opening_hours"):
-            details.append("Hours: " + properties["opening_hours"])
 
-        # Geoapify coordinates are [lon, lat]
         coords = feature.get("geometry", {}).get("coordinates", [])
         lon = coords[0] if len(coords) > 0 else None
         lat = coords[1] if len(coords) > 1 else None
 
-        # Create a unique ID for the place
-        place_id = f"geoapify-{properties.get('place_id', '')}"
-
-        places.append({
-            "id": place_id,
-            "name": name,
-            "type": place_type,
-            "details": " · ".join(details),
-            "url": f"https://www.openstreetmap.org/?mlat={lat}&mlon={lon}#map=17/{lat}/{lon}",
-            "lat": lat,
-            "lon": lon,
-            # Add extra fields required by your place_page route and place.html
-            "provider": "overpass",
-            "description": "",
-            "address": "",
-            "photo": "",
-            "source": "Geoapify",
-        })
+        places.append(_make_place(
+            provider=provider,
+            id=place_id,
+            name=name,
+            type=place_type,
+            details=" · ".join(details),
+            url=f"https://www.openstreetmap.org/{osm_type}/{osm_id}",
+            source="Geoapify",
+            lat=lat,
+            lon=lon,
+        ))
 
     return places
 
 def _get_overpass_place(place_id):
-    match = OSM_ID_PATTERN.fullmatch(place_id or "")
-    if not match: return None
+    # Allow any valid OSM ID format like node-123, way-123, relation-123
+    match = re.match(r"(node|way|relation)-(\d+)", place_id or "")
+    if not match: 
+        return None
+    
     kind, number = match.groups()
-    elements = _run_overpass(f"[out:json][timeout:15]; {kind}(id:{number}); out center tags;")
-    if not elements: return None
+    
+    # Query Overpass using the specific element ID
+    query = f"[out:json][timeout:15]; {kind}(id:{number}); out center tags;"
+    
+    try:
+        elements = _run_overpass(query)
+    except requests.RequestException as e:
+        # If Overpass fails or times out, we raise the error so the app shows a 503
+        raise e
+        
+    if not elements: 
+        return None
+        
     return _osm_element_to_place(elements[0])
 
 # --- NUITEE (From Adrian's branch) ---

@@ -542,7 +542,9 @@ def place_page(provider, place_id):
         abort(503)
 
     if place is None:
-        abort(404)
+        # Instead of a hard 404, show a friendly message
+        flash("Details for this place are not available in OpenStreetMap.")
+        return redirect(url_for("search", city=city))
 
     # 4. Public config for the map and photos (never include Nuitee key)
     public_api_config = {
