@@ -276,13 +276,23 @@ button:disabled, .btn:disabled { opacity:.55; cursor:not-allowed; }
 .featured-country { font-size:.85rem; color:#64748b; }
 .featured-desc { font-size:.9rem; line-height:1.45; margin-top:.35rem !important; }
 .featured-credit { font-size:.75rem; color:#64748b; }
-.featured-credit a { color:inherit; }   /* credit link (added by JS) stays grey, not blue */
+.featured-credit a { color:inherit; }
+/* Only one featured destination: one wide card, photo left and text right (from 700px) */
+@media (min-width:700px) {
+  .featured-grid:has(> .featured-card:only-child) { grid-template-columns:1fr; }
+  .featured-card:only-child { display:grid; grid-template-columns:minmax(0, 1.4fr) minmax(0, 1fr);
+                              grid-template-rows:repeat(4, min-content) 1fr;   /* text rows stay tight; the last row takes the extra photo height */
+                              column-gap:1.25rem; row-gap:.25rem; padding:0; }
+  .featured-card:only-child .featured-image { grid-column:1; grid-row:1 / span 5; aspect-ratio:16 / 9; margin:0; }
+  .featured-card:only-child > h3, .featured-card:only-child > p { grid-column:2; padding:0 1.25rem 0 0; }
+  .featured-card:only-child .featured-city { font-size:1.4rem; padding-top:1.25rem; }
+}   /* credit link (added by JS) stays grey, not blue */
 
 /* All countries: status line, then two panels (narrow countries | wide cities) */
 .browse-status { color:#475569; margin:.25rem 0 .75rem; }
 .browse-status:empty { margin:0; }   /* takes no space while there is nothing to say */
-.browse { display:grid; grid-template-columns:minmax(220px, 1fr) 2.4fr; gap:1rem; align-items:start; }
-.browse-panel { background:#fff; border:1px solid var(--line); border-radius:12px; padding:1rem; }
+.browse { display:grid; grid-template-columns:minmax(220px, 1fr) 2.4fr; gap:1rem; align-items:stretch; }   /* both panels same height */
+.browse-panel { background:#fff; border:1px solid var(--line); border-radius:12px; padding:1rem; display:flex; flex-direction:column; }
 .browse-panel h3 { margin:0 0 .75rem; color:var(--navy); }
 .browse-panel label { display:block; font-size:.9rem; color:#475569; margin-bottom:.35rem; }
 #country-filter { width:100%; padding:.55rem .7rem; border:1px solid var(--line); border-radius:8px;
@@ -301,7 +311,9 @@ button:disabled, .btn:disabled { opacity:.55; cursor:not-allowed; }
 .country-list .selected button, .country-list .selected a { color:inherit; }
 
 /* City chips: pill-shaped links that wrap onto new lines */
-.city-list { list-style:none; padding:0; margin:0; display:flex; flex-wrap:wrap; gap:.5rem; }
+.city-list { list-style:none; padding:0; margin:0; display:flex; flex-wrap:wrap; gap:.5rem; }
+/* Before a country is picked: the hint sits in the middle of the empty panel */
+.city-list:has(> .hint:only-child) { flex:1; align-items:center; justify-content:center; text-align:center; min-height:8rem; }
 .city-list a { display:inline-block; padding:.4rem .9rem; border-radius:999px; background:var(--bg);
                border:1px solid var(--line); color:var(--ink); text-decoration:none; }
 .city-list a:hover { border-color:var(--navy); color:var(--navy); }
