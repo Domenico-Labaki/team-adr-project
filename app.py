@@ -630,6 +630,21 @@ def save_itinerary_draft(user_id, destination, stops):
     return itinerary_id
 
 
+@app.route("/itineraries", methods=["GET"])
+@login_required
+def itinerary_list():
+    # Only the signed-in user's plans, newest first, each with its destination.
+    trips = db.session.execute(
+        db.select(Itinerary, Destination)
+        .join(Destination, Itinerary.destination_id == Destination.id)
+        .where(Itinerary.user_id == get_current_user().id)
+        .order_by(Itinerary.id.desc())
+    ).all()
+    return render_template("itineraries.html", trips=trips), 200, {
+        "Cache-Control": "private, no-store",
+    }
+
+
 @app.route("/itineraries", methods=["POST"])
 @login_required
 def itinerary_create():
@@ -801,7 +816,7 @@ def itinerary_action(itinerary_id):
         return redirect(url_for("itinerary_detail", itinerary_id=itinerary_id), code=303)
 
     flash("Itinerary deleted.")
-    return redirect(url_for("advisor"), code=303)
+    return redirect(url_for("itinerary_list"), code=303)
 
 
 # ---------- content (from your API) --------------------------------

@@ -9,6 +9,9 @@ button, input { font-family:inherit; }
 .nav nav a { color:#dbe6ff; text-decoration:none; margin-left:1rem; }
 .nav nav a:hover { color:#fff; }
 .nav .who { margin-left:1rem; color:#9db7e8; font-size:.9rem; }
+/* Nav links wrap onto a second line instead of running off the screen (admins have 6 links) */
+.nav nav { display:flex; flex-wrap:wrap; align-items:center; justify-content:flex-end; gap:.4rem 1rem; min-width:0; }
+.nav nav a, .nav .who, .nav nav .nav-logout { margin-left:0; }
 /* Log out is a POST form (CSRF-safe), styled to look like the other nav links */
 .nav-logout { display:inline; margin:0 0 0 1rem; }
 .nav .nav-logout button { background:none; border:0; padding:0; margin:0; border-radius:0; color:#dbe6ff;
@@ -163,7 +166,7 @@ body.destination-page .container { max-width:1020px; /* Allows the results view 
    ========================================================================== */
 @media (max-width: 600px) {
   .nav { flex-direction:column; align-items:flex-start; }
-  .nav nav { display:flex; flex-wrap:wrap; gap:.4rem 1rem; }
+  .nav nav { justify-content:flex-start; }
   .nav nav a, .nav .who, .nav-logout { margin-left:0; }
   .container { padding:1rem .9rem; }
   .search { flex-direction:column; align-items:stretch; }
@@ -444,3 +447,95 @@ button:disabled, .btn:disabled { opacity:.55; cursor:not-allowed; }
 
 /* Favorites: "View details" link inside each card, same side padding as the card text, natural width */
 .favorites-cards .card > .btn { margin:0 .6rem .5rem; align-self:flex-start; }
+
+/* ===== Trip advisor (B18) and itineraries (B19) ===== */
+
+/* Page title row: heading on the left, main action on the right when there is room */
+.page-intro { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:.5rem 1rem; margin-bottom:1rem; }
+.page-intro h1 { margin:0; }
+.page-intro .hint { flex-basis:100%; margin:0; }
+
+/* Messages: a general notice and a list of field errors */
+.notice { background:#fdf0e2; border:1px solid #f6d3ad; border-radius:8px; padding:.6rem .9rem; color:var(--navy); }
+.form-errors { background:#fdecea; border:1px solid #f5c6c0; border-radius:8px; padding:.6rem .9rem .6rem 2rem; color:var(--err); }
+.form-errors li + li { margin-top:.25rem; }
+
+/* Panel: a white box with the same border and radius as the booking card */
+.panel { background:#fff; border:1px solid var(--line); border-radius:10px; padding:1rem 1.1rem; }
+.container .panel h2 { margin-top:0; }
+
+/* Form fields stacked; .field-row puts several fields side by side when there is room */
+.plan-form { display:flex; flex-direction:column; gap:.9rem; }
+.field { display:flex; flex-direction:column; gap:.3rem; min-width:0; }
+.field-row > .field { flex:1 1 12rem; }          /* widths only matter inside a row */
+.field-row > .field-short { flex:0 1 8rem; }
+.plan-form > .field-short { max-width:8rem; }   /* Days on its own line stays narrow */
+.itinerary-layout .plan-form > .field,
+.itinerary-layout .plan-form > .field-row { max-width:40rem; }   /* title and notes not stretched across the page */
+.field-row { display:flex; flex-wrap:wrap; gap:.9rem; }
+.field label, .stop-order-row label { font-weight:600; }
+.plan-form input, .plan-form textarea { padding:.5rem .65rem; border:1px solid var(--line); border-radius:8px; font:inherit; font-size:1rem; }
+.plan-form textarea { resize:vertical; }
+.plan-form input:focus, .plan-form textarea:focus { border-color:var(--navy); }
+.plan-form button, .save-draft button { align-self:flex-start; }
+
+/* Interests: each checkbox inside a pill; the pill turns navy when checked */
+.interest-options { border:0; padding:0; margin:0; display:flex; flex-wrap:wrap; gap:.5rem; }
+.interest-options legend { font-weight:600; margin-bottom:.4rem; padding:0; }
+.interest { display:inline-flex; align-items:center; gap:.4rem; padding:.35rem .85rem; border:1px solid var(--line);
+            border-radius:999px; background:var(--bg); cursor:pointer; }
+.interest:has(input:checked) { background:var(--navy); border-color:var(--navy); color:#fff; }
+.interest:has(input:focus-visible) { outline:3px solid var(--blue); outline-offset:2px; }
+.alt-action { margin:.9rem 0 0; color:#64748b; }
+.alt-action a { color:var(--blue); font-weight:600; }
+
+/* Preview and saved plans: one card per day, cards side by side when there is room */
+.day-plans { display:grid; grid-template-columns:repeat(auto-fill, minmax(min(100%, 230px), 1fr)); gap:1rem; margin:1rem 0; }
+.day-card { background:#fff; border:1px solid var(--line); border-radius:10px; padding:.9rem 1rem; }
+.day-card h3 { margin:0 0 .5rem; color:var(--navy); }
+.stop-list { margin:0; padding-left:1.3rem; }
+.stop-list li + li { margin-top:.45rem; }
+.stop-list a { color:var(--blue); overflow-wrap:anywhere; }
+.stop-category { display:block; font-size:.85rem; color:#64748b; }
+.stop-name { font-weight:600; margin-right:.5rem; }
+.save-draft { display:flex; flex-wrap:wrap; align-items:center; gap:.5rem 1rem; }
+
+/* Itinerary page: one column - stops, then the edit form, then finalize / delete side by side */
+.itinerary-header h1 { margin:0 0 .25rem; }
+.itinerary-meta { margin:0 0 .5rem; color:#475569; }
+.itinerary-dates { display:block; font-size:.9rem; color:#64748b; }
+.itinerary-layout { display:flex; flex-direction:column; gap:1.5rem; margin-top:1rem; }
+.container .itinerary-layout section { margin-top:0; }   /* the gap above does the spacing */
+.itinerary-stops .day-plans { margin:0; }
+.itinerary-map[hidden] { display:none; }
+.itinerary-actions { display:grid; grid-template-columns:repeat(auto-fill, minmax(min(100%, 280px), 1fr)); gap:1rem; align-items:start; }
+
+/* Status: a pill, apricot for draft and green for finalized */
+.status-label { display:inline-block; margin:0; padding:.2rem .75rem; border-radius:999px; font-size:.85rem; font-weight:700; }
+.status-draft { background:#fdf0e2; color:var(--navy); border:1px solid #f6d3ad; }
+.status-finalized { background:#e6f4ea; color:#1e6b34; border:1px solid #b7dfc3; }
+
+/* Stop order: one row per stop with small number inputs */
+.stop-order { border:1px solid var(--line); border-radius:8px; padding:.6rem .8rem; margin:0;
+              display:grid; grid-template-columns:repeat(auto-fill, minmax(min(100%, 250px), 1fr)); gap:.6rem; }
+.stop-order legend { font-weight:600; padding:0 .3rem; }
+/* Each stop: name on top, then "Day [ ] Position [ ]" on one line */
+.stop-order-row { display:grid; grid-template-columns:max-content minmax(0, 4.5rem) max-content minmax(0, 4.5rem);
+                  align-items:center; gap:.4rem .6rem; padding:.6rem .7rem;
+                  background:var(--bg); border-radius:8px; }
+.stop-ref { grid-column:1 / -1; font-weight:600; }
+.stop-order-row input[type=number] { width:100%; }
+
+/* Delete: red edge so the destructive action stands apart */
+.danger-zone { border-color:#f5c6c0; }
+.delete-form { display:flex; flex-direction:column; align-items:flex-start; gap:.75rem; }
+.confirm { display:flex; align-items:flex-start; gap:.5rem; }
+.confirm input { margin-top:.25rem; }
+
+/* My trips list */
+.trip-list { list-style:none; padding:0; margin:0; display:grid; grid-template-columns:repeat(auto-fill, minmax(min(100%, 240px), 1fr)); gap:1rem; }
+.trip-card { background:#fff; border:1px solid var(--line); border-radius:10px; padding:1rem 1.1rem; display:flex; flex-direction:column; align-items:flex-start; gap:.35rem; }
+.trip-card h2 { margin:0; font-size:1.15rem; }
+.trip-card h2 a { color:var(--navy); text-decoration:none; }
+.trip-card h2 a:hover { text-decoration:underline; }
+.trip-card p { margin:0; }

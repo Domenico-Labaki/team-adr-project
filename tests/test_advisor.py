@@ -136,6 +136,27 @@ class AdvisorTests(unittest.TestCase):
             ],
         }
 
+    def test_itinerary_list_shows_only_the_owners_trips(self):
+        owner, csrf = self.client_for(self.active)
+        other, _ = self.client_for(self.second)
+        guest, _ = self.client_for()
+        serializer = URLSafeTimedSerializer(app.secret_key, salt=ADVISOR_PREVIEW_SALT)
+
+        self.assertIn("You have no trips yet", owner.get("/itineraries").text)
+        saved = owner.post("/itineraries", data={
+            "intent": "advisor", "preview_token": serializer.dumps(self.draft_preview()),
+            "csrf_token": csrf,
+        })
+        self.assertEqual(saved.status_code, 303)
+
+        listing = owner.get("/itineraries")
+        self.assertEqual(listing.status_code, 200)
+        self.assertIn("Beirut, Lebanon", listing.text)
+        self.assertIn(f'href="{saved.location}"', listing.text)
+        self.assertIn("Draft", listing.text)
+        self.assertNotIn("Beirut, Lebanon", other.get("/itineraries").text)
+        self.assertEqual(guest.get("/itineraries").location, "/login")
+
     def test_itinerary_create_rejects_unverified_previews(self):
         owner, csrf = self.client_for(self.active)
         other, other_csrf = self.client_for(self.second)
@@ -262,7 +283,7 @@ class AdvisorTests(unittest.TestCase):
 
         deleted = owner.post(action_url, data={**delete, "csrf_token": csrf})
         self.assertEqual(deleted.status_code, 303)
-        self.assertEqual(deleted.location, "/advisor")
+        self.assertEqual(deleted.location, "/itineraries")
         self.assertEqual(owner.get(detail_url).status_code, 404)
 
         with app.app_context():
