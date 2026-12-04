@@ -24,6 +24,7 @@ from flask import (
     flash,
     g,
     jsonify,
+    make_response,
     redirect,
     render_template,
     request,
@@ -33,6 +34,7 @@ from flask import (
 from flask_limiter import Limiter
 from flask_limiter.util import get_remote_address
 from flask_wtf.csrf import CSRFProtect
+from itsdangerous import URLSafeTimedSerializer
 from sqlalchemy import event, make_url
 from sqlalchemy.dialects.postgresql import insert as postgresql_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
@@ -41,8 +43,15 @@ from werkzeug.exceptions import HTTPException
 from werkzeug.security import check_password_hash, generate_password_hash
 
 import api_client
-from models import AuditLog, Destination, Favorite, User, db
-from validators import validate_login, validate_signup
+from models import AuditLog, Destination, Favorite, User, db, upgrade_place_providers
+from validators import (
+    ADVISOR_INTERESTS,
+    ADVISOR_MAX_DAYS,
+    validate_advisor_request,
+    validate_advisor_suggestion,
+    validate_login,
+    validate_signup,
+)
 
 app = Flask(__name__)
 LOCAL_SECRET_KEY = "dev-only-fallback-secret-key"
@@ -58,7 +67,7 @@ app.config.update(
 
 app.config["ALLOWED_PROVIDERS"] = frozenset(
     provider.strip().lower()
-    for provider in os.environ.get("ALLOWED_PROVIDERS", "overpass").split(",")
+    for provider in os.environ.get("ALLOWED_PROVIDERS", "overpass,geoapify").split(",")
     if provider.strip()
 )
 
@@ -213,6 +222,13 @@ def init_db():
     """Create the proposal's database tables."""
     db.create_all()
     print("Database initialized.")
+
+
+@app.cli.command("upgrade-place-providers")
+def upgrade_place_providers_command():
+    """Allow Geoapify references in an existing database."""
+    upgrade_place_providers()
+    click.echo("Place provider constraints are up to date.")
 
 
 @app.cli.command("create-admin")
@@ -417,6 +433,114 @@ def admin_destination_update(destination_id):
     return redirect(url_for("admin_destinations"))
 
 
+ADVISOR_PREVIEW_SALT = "advisor-preview-v1"
+
+
+def render_advisor(
+    data, *, errors=None, message=None, destination=None, preview=None,
+    preview_token=None, manual=False, status=200,
+):
+    draft_action = (
+        url_for("itinerary_create")
+        if "itinerary_create" in app.view_functions
+        else None
+    )
+    response = make_response(render_template(
+        "advisor.html",
+        data=data,
+        errors=errors or {},
+        message=message,
+        destination=destination,
+        preview=preview,
+        preview_token=preview_token,
+        manual=manual,
+        draft_action=draft_action,
+        interests=ADVISOR_INTERESTS,
+        max_days=ADVISOR_MAX_DAYS,
+    ), status)
+    response.headers["Cache-Control"] = "private, no-store"
+    return response
+
+
+@app.route("/advisor", methods=["GET", "POST"])
+@login_required
+def advisor():
+    if request.method == "GET":
+        return render_advisor({
+            "city": request.args.get("city", "")[:120],
+            "country_code": request.args.get("country_code", "")[:2],
+            "region": request.args.get("region", "")[:120],
+            "day_count": "1",
+            "interests": (),
+        }, manual=request.args.get("manual") == "1")
+
+    errors, data = validate_advisor_request(request.form)
+    if errors:
+        return render_advisor(data, errors=errors, status=400)
+
+    user_id = get_current_user().id
+    day_count = int(data["day_count"])
+    with advisor_rate_limit(user_id):
+        try:
+            destination = api_client.resolve_destination(
+                data["city"], data["country_code"], data["region"],
+            )
+            places = api_client.search_places(
+                destination["latitude"], destination["longitude"], interests=data["interests"],
+            )
+            if len(places) < day_count:
+                return render_advisor(
+                    data, message="There aren’t enough nearby places for that many days.",
+                )
+
+            candidates = {f"p{index}": place for index, place in enumerate(places, 1)}
+            suggestion = api_client.generate_advisor_suggestion(
+                destination, day_count, data["interests"], candidates,
+            )
+        except api_client.DestinationNotFound:
+            return render_advisor(
+                data, errors={"city": "No matching city was found in that country."},
+                status=400,
+            )
+        except api_client.DestinationAmbiguous:
+            return render_advisor(
+                data, errors={"region": "More than one city matched. Enter a region."},
+                status=400,
+            )
+        except (api_client.AdvisorProviderUnavailable, requests.RequestException):
+            return render_advisor(
+                data, message="Suggestions are temporarily unavailable. Try again or plan manually.",
+                status=503,
+            )
+        except api_client.InvalidAdvisorOutput:
+            return render_advisor(
+                data, message="The advisor returned an incomplete suggestion. Try again or plan manually.",
+                status=502,
+            )
+
+    try:
+        preview = validate_advisor_suggestion(suggestion, day_count, candidates)
+    except ValueError:
+        return render_advisor(
+            data, message="The advisor returned an invalid suggestion. Try again or plan manually.",
+            status=502,
+        )
+
+    stops = [
+        {key: stop[key] for key in ("provider", "place_id", "day", "position")}
+        for day in preview
+        for stop in day["stops"]
+    ]
+    token = URLSafeTimedSerializer(app.secret_key, salt=ADVISOR_PREVIEW_SALT).dumps({
+        "user_id": user_id,
+        "destination": destination,
+        "stops": stops,
+    })
+    return render_advisor(
+        data, destination=destination, preview=preview, preview_token=token,
+    )
+
+
 # ---------- content (from your API) --------------------------------
 @app.route("/", methods=["GET"])
 def home():
@@ -499,14 +623,16 @@ def places_api():
 
     try:
         places = api_client.search_places(latitude, longitude)
-    except requests.RequestException as e:
+    except requests.RequestException:
         app.logger.exception("Nearby places request failed")
-        print(f"Overpass error details: {e}") 
         return jsonify({
             "error": "Nearby places are temporarily unavailable."
         }), 502
 
-    return jsonify({"places": places})
+    return jsonify(places=[
+        {**place, "detail_url": url_for("place_page", provider=place["provider"], place_id=place["id"])}
+        for place in places
+    ])
 
 @app.route("/place/<provider>/<path:place_id>")
 def place_page(provider, place_id):
@@ -537,8 +663,20 @@ def place_page(provider, place_id):
     if place is None:
         abort(404, description="Place not found.")
 
-    # 4. Render the new template, passing the place data
-    return render_template("place.html", place=place)
+    user = get_current_user()
+    is_favorite = user is not None and any(
+        (favorite.provider, favorite.place_id) == (place["provider"], place["id"])
+        for favorite in user.favorites
+    )
+    return render_template(
+        "place.html", place=place, is_favorite=is_favorite,
+        check_in=check_in, check_out=check_out, adults=adults, currency=currency,
+        public_api_config={
+            "geoapifyKey": app.config["GEOAPIFY_API_KEY"],
+            "geoapifyTileUrl": app.config["GEOAPIFY_TILE_URL"],
+            "wikimediaUrl": app.config["WIKIMEDIA_API_URL"],
+        },
+    )
 
 # ===================================================================
 # AUTHENTICATION  --  YOU BUILD THIS (sign-up, log-in, log-out, sessions)

@@ -235,7 +235,10 @@ async function loadPlaces(latitude, longitude, city, country) {
             placePhotos.push(photoBox);
 
             const placeName = document.createElement("h3");
-            placeName.textContent = place.name;
+            const detailLink = document.createElement("a");
+            detailLink.href = place.detail_url;
+            detailLink.textContent = place.name;
+            placeName.appendChild(detailLink);
             card.appendChild(placeName);
 
             const placeType = document.createElement("p");

@@ -1,0 +1,129 @@
+{% extends "base.html" %}
+{% block title %}{{ place.name }}: Brom el ARD{% endblock %}
+{% block content %}
+<a class="back-link" href="{{ url_for('destinations_page') }}">← Back to destinations</a>
+<div class="place-layout">
+    <div class="place-main">
+        <header class="place-header">
+            <h1 class="place-name">{{ place.name }}</h1>
+            {% if place.type %}
+            <p class="place-type">{{ place.type }}</p>
+            {% endif %}
+            {% if place.stars or place.rating is not none %}
+            <ul class="place-badges">
+                {% if place.stars %}
+                <li class="badge">
+                    <span aria-hidden="true">{{ "★" * (place.stars | int) }}</span> {{ place.stars }}-star hotel
+                </li>
+                {% endif %}
+                {% if place.rating is not none %}
+                <li class="badge">
+                    Guest score {{ place.rating }}
+                </li>
+                {% endif %}
+            </ul>
+            {% endif %}
+        </header>
+        <figure class="place-figure">
+            <div id="place-photo" class="place-photo" data-name="{{ place.name }}" data-context="{{ place.city|default('') }}">
+                {% if place.photo %}
+                <img class="place-photo-img" src="{{ place.photo }}" alt="Photo of {{ place.name }}" loading="lazy">
+                {% else %}
+                <div class="place-photo-placeholder">No photo available</div>
+                {% endif %}
+            </div>
+            <figcaption id="photo-credit" class="photo-credit">{{ place.photo_credit }}</figcaption>
+        </figure>
+        {% if place.address or place.hours or place.phone or place.website %}
+        <section class="place-facts">
+            <h2>Details</h2>
+            <dl>
+                {% if place.address %}
+                <dt>Address</dt>
+                <dd>{{ place.address }}</dd>
+                {% endif %}
+
+                {% if place.hours %}
+                <dt>Opening hours</dt>
+                <dd>{{ place.hours }}</dd>
+                {% endif %}
+
+                {% if place.phone %}
+                <dt>Phone</dt>
+                <dd><a href="tel:{{ place.phone | replace(' ', '') }}">{{ place.phone }}</a></dd>
+                {% endif %}
+
+                {% if place.website %}
+                <dt>Website</dt>
+                <dd><a href="{{ place.website }}" target="_blank" rel="noopener noreferrer">Visit Website</a></dd>
+                {% endif %}
+            </dl>
+        </section>
+        {% endif %}
+        {% if place.description %}
+        <section class="place-description">
+            <h2>About</h2>
+            <p>{{ place.description }}</p>
+        </section>
+        {% endif %}
+    </div>
+    <aside class="place-side">
+        {% if place.provider == "nuitee" %}
+        <section class="booking-card">
+            <h2>Check a price</h2>
+            <form id="stay-form" class="stay-form" method="get" action="{{ request.path }}">
+                <label for="check-in">Check-in</label>
+                <input type="date" id="check-in" name="check_in" required value="{{ check_in or '' }}">
+                <label for="check-out">Check-out</label>
+                <input type="date" id="check-out" name="check_out" required value="{{ check_out or '' }}">
+                <label for="adults">Guests</label>
+                <input type="number" id="adults" name="adults" min="1" max="4" value="{{ adults or 2 }}">
+                <input type="hidden" name="currency" value="{{ currency }}">
+                <button type="submit" class="btn">Show price</button>
+                <p class="stay-form-message" aria-live="polite"></p>
+            </form>
+            <div class="price-result">
+                {% if place.price %}
+                <p>Total for the stay</p>
+                <p class="price-amount">{{ "%.2f" | format(place.price.amount) }} {{ place.price.currency }}</p>
+                <p>{{ place.price.check_in }} to {{ place.price.check_out }}</p>
+                {% elif check_in and check_out %}
+                <p>No price available for these dates.</p>
+                {% else %}
+                <p>Choose dates to see a price.</p>
+                {% endif %}
+            </div>
+            <p class="price-note">Prices are indicative and may change.</p>
+        </section>
+        {% endif %}
+        {% if place.lat is not none and place.lon is not none %}
+        <section class="place-map-section">
+            <h2>Location</h2>
+            <div id="map" class="map" data-lat="{{ place.lat }}" data-lon="{{ place.lon }}" data-name="{{ place.name }}"></div>
+            <noscript><p class="hint">The map needs JavaScript.</p></noscript>
+        </section>
+        {% endif %}
+        <div class="save-box">
+            {% if is_favorite %}
+            <p>Saved to your favorites <a href="{{ url_for('favorites') }}">View favorites</a></p>
+            {% elif current_user %}
+            <form method="post" action="{{ url_for('favorites_add') }}">
+                <input type="hidden" name="provider" value="{{ place.provider }}">
+                <input type="hidden" name="place_id" value="{{ place.id }}">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <button type="submit" class="btn save">Save to favorites</button>
+            </form>
+            {% else %}
+            <a href="{{ url_for('login') }}">Log in to save this place.</a>
+            {% endif %}
+        </div>
+        {% if place.source %}
+        <p class="place-source">Data: {{ place.source }}</p>
+        {% endif %}
+    </aside>
+</div>
+{% endblock %}
+{% block page_scripts %}
+<script id="api-config" type="application/json">{{ public_api_config | tojson }}</script>
+<script type="module" src="{{ url_for('static', filename='js/place.js') }}"></script>
+{% endblock %}

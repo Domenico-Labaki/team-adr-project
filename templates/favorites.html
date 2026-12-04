@@ -6,7 +6,7 @@
   <div class="cards">
     {% for f in favorites %}
       <div class="card">
-        <span>Saved place ({{ f.provider }} · {{ f.place_id }})</span>
+        <a href="{{ url_for('place_page', provider=f.provider, place_id=f.place_id) }}">Saved place ({{ f.provider }} · {{ f.place_id }})</a>
         <form method="post" action="{{ url_for('favorites_remove', favorite_id=f.id) }}">
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
           <button class="btn remove">Remove</button>
