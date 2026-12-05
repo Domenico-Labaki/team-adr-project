@@ -194,6 +194,7 @@ def _fetch_nearby_places(latitude, longitude, radius):
         "categories": "tourism.attraction,tourism.sights,catering.restaurant,catering.cafe,accommodation.hotel",
         "filter": f"circle:{longitude},{latitude},{radius}",
         "limit": 12,
+        "lang": "en",
         "apiKey": geoapify_key,
     }
 
@@ -257,6 +258,7 @@ def _get_geoapify_place(place_id):
     params = {
         "id": place_id,
         "apiKey": geoapify_key,
+        "lang": "en",
     }
 
     try:
