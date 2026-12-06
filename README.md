@@ -100,6 +100,35 @@ requirements.txt  packages
 Procfile          start command for Render (gunicorn)
 ```
 
+## Local verification
+
+Run the full suite with an isolated SQLite configuration.
+
+```bash
+FLASK_SKIP_DOTENV=1 RENDER=false DATABASE_URL='sqlite:///:memory:' \
+  python -m unittest discover -s tests -v
+```
+
+To repeat the security checks on disposable PostgreSQL, start a local test
+database and wait for `pg_isready` to succeed.
+
+```bash
+docker run --rm -d --name bromelard-test-postgres \
+  -e POSTGRES_DB=bromelard_test -e POSTGRES_PASSWORD=fixture \
+  -p 127.0.0.1::5432 postgres:16-bookworm
+docker exec bromelard-test-postgres pg_isready -h 127.0.0.1 -U postgres -d bromelard_test
+pg_test_port=$(docker port bromelard-test-postgres 5432/tcp | cut -d: -f2)
+FLASK_SKIP_DOTENV=1 RENDER=false DATABASE_URL='sqlite:///:memory:' \
+  SCRUM24_TEST_POSTGRES_URL="postgresql+psycopg2://postgres:fixture@127.0.0.1:$pg_test_port/bromelard_test" \
+  python -m unittest discover -s tests -p 'test_security.py' -v
+docker stop bromelard-test-postgres
+```
+
+The security tests use a fresh schema per PostgreSQL test and remove it
+afterward. They cover session expiry, login throttling, CSRF, ownership,
+concurrent Favorites saves, audit writes and rollback, escaping, and error
+logging.
+
 ## Deploy
 Push to your **team GitHub repo**, then follow the **"Set Up Your Team's Database
 on Render"** activity to add a PostgreSQL database and go live.

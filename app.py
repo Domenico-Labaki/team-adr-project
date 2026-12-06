@@ -979,8 +979,8 @@ def unsplash_api():
 
     try:
         photo = fetch_unsplash_photo(query.lower())
-    except (requests.RequestException, KeyError, ValueError):
-        app.logger.warning("Unsplash request failed", exc_info=True)
+    except (requests.RequestException, KeyError, ValueError) as error:
+        app.logger.warning("Unsplash request failed: %s", type(error).__name__)
         return jsonify({"error": "Photos are temporarily unavailable."}), 502
 
     if photo is None:
