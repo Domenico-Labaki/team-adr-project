@@ -64,8 +64,8 @@ async function BuildPage() {
             forecast.location.city,
             forecast.location.country
         );
-        const imageUrl = await getCityImage(forecast.location.city, forecast.location.country);
-        displayWeather(forecast, imageUrl);
+        const image = await getCityImage(forecast.location.city, forecast.location.country);
+        displayWeather(forecast, image);
     } catch (error) {
         console.error(error);
         let isCountryMismatch = false;
@@ -163,7 +163,8 @@ async function getCityForecast(city, country) {
     };
 }
 
-// Finds a Wikimedia photo for the destination.
+// Finds a photo for the destination: Wikimedia first, then Unsplash, then a placeholder.
+// Returns an object with the image url and optional photographer credit.
 async function getCityImage(city, country) {
     let searchText = `${city} ${country} landmark attraction`;
     const searchParameters = new URLSearchParams();
@@ -187,15 +188,44 @@ async function getCityImage(city, country) {
             const pages = data.query.pages;
             for (const pageId in pages) {
                 if (pages[pageId].thumbnail && pages[pageId].thumbnail.source) {
-                    return pages[pageId].thumbnail.source;
+                    return { url: pages[pageId].thumbnail.source, credit: "", creditUrl: "" };
                 }
             }
         }
     } catch (error) {
-        console.warn("Could not load a city photo.", error);
+        console.warn("Could not load a city photo from Wikimedia.", error);
     }
 
-    return makePlaceholder();
+    const unsplashImage = await getUnsplashImage(`${city} ${country}`.trim());
+    if (unsplashImage) {
+        return unsplashImage;
+    }
+
+    return { url: makePlaceholder(), credit: "", creditUrl: "" };
+}
+
+// Asks our own server for an Unsplash photo (the API key stays on the server).
+async function getUnsplashImage(query) {
+    try {
+        const response = await fetch(`/api/unsplash?query=${encodeURIComponent(query)}`);
+        if (!response.ok) {
+            return null;
+        }
+
+        const data = await response.json();
+        if (!data.url) {
+            return null;
+        }
+
+        return {
+            url: data.url,
+            credit: data.credit || "",
+            creditUrl: data.creditUrl || ""
+        };
+    } catch (error) {
+        console.warn("Could not load an Unsplash photo.", error);
+        return null;
+    }
 }
 
 // Requests nearby places and builds their cards.
@@ -340,18 +370,18 @@ function createNoImageMessage() {
     return message;
 }
 
-// Creates a simple image shown when no suitable photo is available.
+// Creates a simple placeholder image shown when no suitable photo is available.
 function makePlaceholder() {
     const svg = `
         <svg xmlns="http://www.w3.org/2000/svg" width="600" height="300">
             <rect width="100%" height="100%" fill="#e9ecef" />
             <text x="50%" y="54%" text-anchor="middle" fill="#6c757d" font-size="18">Photo unavailable</text>
         </svg>`;
-    return "https://images.unsplash.com/photo-1476514525535-07fb3b4ae5f1?w=800&q=80";
+    return `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(svg)}`;
 }
 
 // Displays current conditions and the five-day forecast.
-function displayWeather(forecast, imageUrl) {
+function displayWeather(forecast, image) {
     forecastBox.textContent = "";
     forecastBox.style.display = "block";
 
@@ -359,7 +389,7 @@ function displayWeather(forecast, imageUrl) {
     summary.className = "weather-summary";
 
     const cityImage = document.createElement("img");
-    cityImage.src = imageUrl;
+    cityImage.src = image.url;
     cityImage.alt = forecast.location.city;
     cityImage.className = "cityCardImage";
     cityImage.onerror = function () {
@@ -410,6 +440,35 @@ function displayWeather(forecast, imageUrl) {
     weatherDetails.appendChild(windText);
 
     weatherInfo.appendChild(weatherDetails);
+
+    // Unsplash requires crediting the photographer and Unsplash
+    if (image.credit && image.creditUrl) {
+        const photoCredit = document.createElement("p");
+        photoCredit.className = "photo-credit";
+
+        const photographerUrl = new URL(image.creditUrl);
+        photographerUrl.searchParams.set("utm_source", "destination_app");
+        photographerUrl.searchParams.set("utm_medium", "referral");
+
+        const photographerLink = document.createElement("a");
+        photographerLink.href = photographerUrl.href;
+        photographerLink.target = "_blank";
+        photographerLink.rel = "noopener";
+        photographerLink.textContent = image.credit;
+
+        const unsplashLink = document.createElement("a");
+        unsplashLink.href = "https://unsplash.com/?utm_source=destination_app&utm_medium=referral";
+        unsplashLink.target = "_blank";
+        unsplashLink.rel = "noopener";
+        unsplashLink.textContent = "Unsplash";
+
+        photoCredit.appendChild(document.createTextNode("Photo by "));
+        photoCredit.appendChild(photographerLink);
+        photoCredit.appendChild(document.createTextNode(" on "));
+        photoCredit.appendChild(unsplashLink);
+        weatherInfo.appendChild(photoCredit);
+    }
+
     summary.appendChild(weatherInfo);
     forecastBox.appendChild(summary);
 

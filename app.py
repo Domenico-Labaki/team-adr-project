@@ -5,7 +5,7 @@ import json
 import logging
 import os
 from datetime import timedelta
-from functools import wraps
+from functools import lru_cache, wraps
 from ipaddress import ip_address
 from uuid import uuid4
 
@@ -911,6 +911,47 @@ def places_api():
         {**place, "detail_url": url_for("place_page", provider=place["provider"], place_id=place["id"])}
         for place in places
     ])
+
+# Cache results so repeated searches for the same city don't use up the Unsplash quota.
+@lru_cache(maxsize=256)
+def fetch_unsplash_photo(query):
+    response = requests.get(
+        app.config["UNSPLASH_API_URL"],
+        params={"query": query, "per_page": 1, "orientation": "landscape"},
+        headers={"Authorization": f"Client-ID {app.config['UNSPLASH_ACCESS_KEY']}"},
+        timeout=10,
+    )
+    response.raise_for_status()
+    results = response.json().get("results", [])
+    if not results:
+        return None
+    photo = results[0]
+    return photo["urls"]["regular"], photo["user"]["name"], photo["user"]["links"]["html"]
+
+
+@app.route("/api/unsplash")
+@limiter.limit("30/minute")
+def unsplash_api():
+    query = request.args.get("query", "").strip()
+    if not query or len(query) > 120:
+        return jsonify({"error": "Enter a search query of at most 120 characters."}), 400
+
+    if not app.config["UNSPLASH_ACCESS_KEY"]:
+        return jsonify({"error": "Unsplash is not configured."}), 503
+
+    try:
+        photo = fetch_unsplash_photo(query.lower())
+    except (requests.RequestException, KeyError, ValueError):
+        app.logger.warning("Unsplash request failed", exc_info=True)
+        return jsonify({"error": "Photos are temporarily unavailable."}), 502
+
+    if photo is None:
+        return jsonify({"error": "No photo found."}), 404
+
+    url, credit, credit_url = photo
+    response = jsonify(url=url, credit=credit, creditUrl=credit_url)
+    response.headers["Cache-Control"] = "public, max-age=86400"
+    return response
 
 
 @app.route("/place/<provider>/<path:place_id>")
