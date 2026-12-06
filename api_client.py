@@ -329,6 +329,7 @@ def _fetch_nearby_places(latitude, longitude, radius, category_filter):
         "filter": f"circle:{longitude},{latitude},{radius}",
         "bias": f"proximity:{longitude},{latitude}",
         "limit": NEARBY_LIMIT,
+        "lang": "en",
     })
     places = {}
     for feature in features:
@@ -343,7 +344,7 @@ def _fetch_nearby_places(latitude, longitude, radius, category_filter):
 def _get_geoapify_place(place_id):
     if not place_id:
         return None
-    features = _geoapify_features("place-details", {"id": place_id}, detail_lookup=True)
+    features = _geoapify_features("place-details", {"id": place_id, "lang": "en"}, detail_lookup=True)
     for feature in features:
         properties = _geoapify_properties(feature)
         if properties.get("feature_type") == "details":
