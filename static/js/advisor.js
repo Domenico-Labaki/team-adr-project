@@ -20,7 +20,7 @@ const selectedCities = new Map(config.cities.map(pair => [JSON.stringify(pair), 
 const cityLists = new Map();
 let countries;
 let cityRequest = 0;
-let pending = false;
+let pending;
 
 function option(label, value = "") {
     const entry = new Option(label, value);
@@ -151,18 +151,8 @@ async function loadCountries() {
     }
 }
 
-function savedMessages() {
-    try {
-        const messages = JSON.parse(sessionStorage.getItem(config.historyKey) || "[]");
-        return Array.isArray(messages) ? messages.filter(message =>
-            typeof message === "string" && message.length > 0 && message.length <= config.messageLimit
-        ).slice(-20) : [];
-    } catch {
-        return [];
-    }
-}
-
-const messages = savedMessages();
+const initialMessage = historyList.querySelector("[data-traveler-message]");
+const messages = initialMessage ? [initialMessage.textContent] : [];
 
 function travelerMessage(message) {
     const item = document.createElement("p");
@@ -176,15 +166,11 @@ function scrollToLatest() {
     historyList.scrollTop = historyList.scrollHeight;
 }
 
-function restoreMessages() {
-    const initialMessage = historyList.querySelector("[data-traveler-message]");
-    if (messages.length) {
-        initialMessage?.remove();
-        historyList.prepend(...messages.map(travelerMessage));
-    } else if (initialMessage) {
-        messages.push(initialMessage.textContent);
-    }
-    scrollToLatest();
+function finishSending() {
+    pending = null;
+    send.disabled = false;
+    filterControls.disabled = false;
+    submitStatus.textContent = "";
 }
 
 function applyReturnedFilters(page) {
@@ -239,18 +225,14 @@ form.addEventListener("submit", async event => {
         }
         historyField.value = JSON.stringify(context);
         messages.push(message);
-        try {
-            sessionStorage.setItem(config.historyKey, JSON.stringify(messages.slice(-20)));
-        } catch {
-            // The latest message is still rendered by the server when storage is unavailable.
-        }
         historyList.append(travelerMessage(message));
     } else {
         historyField.value = "";
     }
     const fields = new URLSearchParams(new FormData(form));
     composer.value = "";
-    pending = true;
+    const request = new AbortController();
+    pending = request;
     send.disabled = true;
     filterControls.disabled = true;
     submitStatus.textContent = "Planning your itinerary…";
@@ -259,12 +241,16 @@ form.addEventListener("submit", async event => {
     try {
         const response = await fetch(form.action, {
             method: "POST", body: fields, headers: { Accept: "text/html" },
+            signal: request.signal,
         });
+        if (request.signal.aborted) return;
         if (response.redirected) {
             window.location.assign(response.url);
             return;
         }
-        const page = new DOMParser().parseFromString(await response.text(), "text/html");
+        const html = await response.text();
+        if (request.signal.aborted) return;
+        const page = new DOMParser().parseFromString(html, "text/html");
         const result = page.querySelector("[data-advisor-result]");
         if (!result || result.hidden) throw new Error("No itinerary result returned");
         applyReturnedFilters(page);
@@ -273,6 +259,7 @@ form.addEventListener("submit", async event => {
             composer.value = page.getElementById("traveler-message").value;
         }
     } catch {
+        if (request.signal.aborted) return;
         if (composer.value === "") composer.value = message;
         const error = document.createElement("p");
         error.className = "notice";
@@ -280,12 +267,21 @@ form.addEventListener("submit", async event => {
         error.textContent = "The advisor couldn’t load a result. Try sending again.";
         historyList.append(error);
     } finally {
-        pending = false;
-        send.disabled = false;
-        filterControls.disabled = false;
-        submitStatus.textContent = "";
-        scrollToLatest();
+        if (pending === request) {
+            finishSending();
+            scrollToLatest();
+        }
     }
+});
+
+window.addEventListener("pagehide", () => pending?.abort());
+window.addEventListener("pageshow", event => {
+    if (!event.persisted) return;
+    finishSending();
+    messages.length = 0;
+    historyField.value = "";
+    historyList.replaceChildren();
+    composer.value = "";
 });
 
 const narrowScreen = window.matchMedia("(max-width: 640px)");
@@ -302,6 +298,6 @@ if (window.visualViewport) {
     fitViewport();
 }
 
-restoreMessages();
+scrollToLatest();
 renderSelection();
 loadCountries();
