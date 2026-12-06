@@ -69,7 +69,7 @@ class Destination(Timestamps, db.Model):
 class Itinerary(Timestamps, db.Model):
     id = db.Column(db.Integer, primary_key=True)
     user_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False)
-    destination_id = db.Column(db.Integer, db.ForeignKey("destination.id"), nullable=False)
+    destination_id = db.Column(db.Integer, db.ForeignKey("destination.id"))
     title = db.Column(db.String(120), nullable=False)
     status = db.Column(db.String(16), nullable=False, server_default="draft")
     start_date = db.Column(db.Date)
@@ -135,23 +135,6 @@ class AuditLog(db.Model):
     created_at = db.Column(
         db.DateTime(timezone=True), nullable=False, server_default=db.func.now()
     )
-
-
-def backfill_itinerary_locations():
-    """Give trips created by older releases their original city and country."""
-    with db.engine.begin() as connection:
-        connection.exec_driver_sql("""
-            INSERT INTO itinerary_country (itinerary_id, code, name)
-            SELECT itinerary.id, destination.country_code, destination.country
-            FROM itinerary JOIN destination ON destination.id = itinerary.destination_id
-            WHERE true
-            ON CONFLICT (itinerary_id, code) DO NOTHING
-        """)
-        connection.exec_driver_sql("""
-            INSERT INTO itinerary_city (itinerary_id, destination_id)
-            SELECT id, destination_id FROM itinerary WHERE true
-            ON CONFLICT (itinerary_id, destination_id) DO NOTHING
-        """)
 
 
 def upgrade_place_providers():

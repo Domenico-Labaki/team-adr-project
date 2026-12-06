@@ -458,6 +458,7 @@ button:disabled, .btn:disabled { opacity:.55; cursor:not-allowed; }
 .save-box p { margin:0 0 .5rem; }
 .save-box a { color:var(--blue); font-weight:600; }
 .save-box form { margin:0; }
+.save-box .feature-destination { margin-top:.65rem; }
 .place-source { font-size:.85rem; color:#64748b; }
 
 /* Favorites: "View details" link inside each card, same side padding as the card text, natural width */
@@ -696,6 +697,15 @@ body.auth-page .container h1::after { display:none; }   /* the card's apricot to
 }
 .trip-location-planner button[aria-pressed="true"] { background:var(--navy); color:#fff; }
 .trip-location-planner button[data-start-planning] { margin-top:.8rem; }
+.trip-country-chip {
+  display:inline-flex; align-items:center; gap:.15rem; padding-inline-start:.7rem;
+  border:1px solid var(--line); border-radius:999px; color:var(--navy);
+}
+.trip-location-planner .trip-country-chip button[type="button"] {
+  display:grid; place-items:center; width:2rem; height:2rem; padding:0;
+  border:0; border-radius:50%; background:transparent; font-size:1.2rem;
+}
+.trip-location-planner .trip-country-chip button[type="button"]:hover { background:var(--bg); }
 .trip-country-options, .trip-city-options {
   display:grid; grid-template-columns:repeat(auto-fit, minmax(min(100%, 185px), 1fr));
   gap:.45rem; max-height:15rem; overflow:auto; margin:.6rem 0; padding:.2rem;

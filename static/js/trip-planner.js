@@ -1,7 +1,6 @@
 const planner = document.getElementById("trip-planner");
 const config = JSON.parse(document.getElementById("trip-planner-config").textContent);
 const get = (name) => planner.querySelector(`[data-${name}]`);
-const form = get("city-form");
 const starting = Boolean(get("country-setup"));
 const selected = new Set(config.initialCountries?.filter(Boolean) || Object.keys(config.countries || {}));
 const saved = config.cities || [];
@@ -52,14 +51,28 @@ function read(url, ttl = 0) {
 }
 
 function renderSelectedCountries() {
-    const choices = [...selected].map((code) => action(`Remove ${countries[code]}`, () => {
-        selected.delete(code);
-        const checkbox = get("country-results").querySelector(`[value="${code}"]`);
-        if (checkbox) checkbox.checked = false;
-        renderSelectedCountries();
-        (checkbox || get("country-search")).focus();
-    }));
+    const choices = [...selected].map((code) => {
+        const chip = document.createElement("span");
+        chip.className = "trip-country-chip";
+        const remove = action("×", () => {
+            selected.delete(code);
+            const checkbox = get("country-results").querySelector(`[value="${code}"]`);
+            if (checkbox) checkbox.checked = false;
+            renderSelectedCountries();
+            (checkbox || get("country-search")).focus();
+        });
+        remove.setAttribute("aria-label", `Remove ${countries[code]}`);
+        chip.append(document.createTextNode(countries[code]), remove);
+        return chip;
+    });
     get("selected-countries").replaceChildren(...choices);
+    get("country-fields").replaceChildren(...[...selected].map((code) => {
+        const input = document.createElement("input");
+        input.type = "hidden";
+        input.name = "country";
+        input.value = code;
+        return input;
+    }));
     get("start-planning").disabled = selected.size === 0;
 }
 
@@ -153,14 +166,9 @@ function changeCountry(code, preferredCity) {
 }
 
 function submitCity(token) {
+    const form = get("city-form");
     form.querySelector('[name="city_token"]').value = token;
-    get("country-fields").replaceChildren(...(starting ? [...selected].map((code) => {
-        const input = document.createElement("input");
-        input.type = "hidden";
-        input.name = "country";
-        input.value = code;
-        return input;
-    }) : []));
+    get("city-status").textContent = "Adding city to your trip…";
     form.requestSubmit();
 }
 
@@ -189,7 +197,6 @@ async function resolveCity(name) {
 }
 
 function selectCity(entry) {
-    if (starting) return;
     city = entry;
     const matching = saved.filter((item) => item.country === country);
     get("saved-cities").hidden = !matching.length;
@@ -251,32 +258,23 @@ async function loadStops() {
     }
 }
 
-get("city-search").addEventListener("input", () => {
-    cityRevision += 1;
-    get("city-choices").hidden = true;
-    renderCities();
-});
-get("retry-cities").addEventListener("click", loadCities);
-
 if (starting) {
     get("country-search").addEventListener("input", renderCountries);
     get("retry-countries").addEventListener("click", loadCountries);
-    get("start-planning").addEventListener("click", () => {
-        get("country-setup").hidden = true;
-        get("city-planning").hidden = false;
-        changeCountry(selected.values().next().value);
-        get("city-search").focus();
-    });
-    get("change-countries").addEventListener("click", () => {
-        cityRevision += 1;
-        get("city-planning").hidden = true;
-        get("country-setup").hidden = false;
-        get("country-search").focus();
+    get("country-setup").addEventListener("submit", () => {
+        get("start-planning").disabled = true;
+        get("country-status").textContent = "Opening your trip…";
     });
     loadCountries();
 } else {
     const active = saved.find((entry) => entry.id === config.activeCity);
+    get("city-search").addEventListener("input", () => {
+        cityRevision += 1;
+        get("city-choices").hidden = true;
+        renderCities();
+    });
+    get("retry-cities").addEventListener("click", loadCities);
     get("stop-category").addEventListener("change", loadStops);
     get("retry-stops").addEventListener("click", loadStops);
-    changeCountry(active.country, active.id);
+    changeCountry(active?.country || selected.values().next().value, active?.id);
 }

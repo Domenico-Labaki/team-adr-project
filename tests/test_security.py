@@ -283,6 +283,49 @@ class SecurityTests(unittest.TestCase):
             self.assertFalse(destination.is_featured)
             self.assertIsNone(db.session.scalar(db.select(AuditLog.id)))
 
+    def test_admin_can_feature_a_places_city_without_a_saved_trip(self):
+        admin, admin_csrf = self.client_for(self.admin_id)
+        traveler, traveler_csrf = self.client_for(self.traveler_id)
+        place_page = f"/place/geoapify/{PLACE_ID}"
+        feature_url = f"/admin/destinations/feature/{PLACE_ID}"
+        details = [{
+            "properties": {
+                "feature_type": "details", "place_id": PLACE_ID, "name": "Museum",
+                "city": "Byblos", "country_code": "lb", "state": "Mount Lebanon",
+            },
+            "geometry": {"type": "Point", "coordinates": [35.65, 34.12]},
+        }]
+        destination = {
+            "geoapify_place_id": "byblos-city", "country_code": "LB", "country": "Lebanon",
+            "city": "Byblos", "region": "Mount Lebanon", "latitude": 34.12, "longitude": 35.65,
+        }
+        fields = {"city": "Byblos", "country_code": "lb", "region": "Mount Lebanon"}
+        with (
+            patch.object(api_client, "_geoapify_features", return_value=details),
+            patch.object(api_client, "resolve_destination", return_value=destination) as resolve,
+        ):
+            admin_page = admin.get(place_page)
+            self.assertLess(admin_page.text.index("Save to favorites"), admin_page.text.index("Feature Byblos"))
+            self.assertNotIn("Feature Byblos", traveler.get(place_page).text)
+            self.assertEqual(traveler.post(feature_url, data={**fields, "csrf_token": traveler_csrf}).status_code, 403)
+            self.assertEqual(admin.post(feature_url, data=fields).status_code, 400)
+            resolve.assert_not_called()
+
+            form = {**fields, "csrf_token": admin_csrf}
+            result = admin.post(feature_url, data=form)
+            self.assertEqual((result.status_code, result.location), (303, place_page))
+            resolve.assert_called_once_with("Byblos", "LB", "Mount Lebanon")
+            self.assertEqual(admin.post(feature_url, data=form).status_code, 303)
+
+        with app.app_context():
+            saved = db.session.scalars(db.select(Destination).filter_by(geoapify_place_id="byblos-city")).one()
+            self.assertTrue(saved.is_featured)
+            audit = db.session.scalars(db.select(AuditLog)).one()
+            self.assertEqual((audit.admin_id, audit.target_id), (self.admin_id, saved.id))
+            self.assertEqual(audit.request_id, UUID(result.headers["X-Request-ID"]))
+            self.assertIsNone(db.session.scalar(db.select(Itinerary.id)))
+        self.assertIn("Byblos", app.test_client().get("/").text)
+
     def test_templates_escape_stored_destination_and_itinerary_text(self):
         marker = "<b>Fixture & text</b>"
         with app.app_context():
@@ -314,6 +357,7 @@ class SecurityTests(unittest.TestCase):
         self.assertEqual(admin_writes, {
             ("/admin/users/<int:user_id>/status", frozenset({"POST"})),
             ("/admin/destinations/<int:destination_id>", frozenset({"POST"})),
+            ("/admin/destinations/feature/<path:place_id>", frozenset({"POST"})),
         })
 
     def test_unsplash_failure_does_not_log_the_upstream_query(self):

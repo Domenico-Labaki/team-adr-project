@@ -402,6 +402,10 @@ def _get_geoapify_place(place_id):
             if place:
                 # Geoapify may return an equivalent ID. Keep the existing reference stable.
                 place["id"] = place_id
+                country_code = properties.get("country_code")
+                region = properties.get("state")
+                place["country_code"] = country_code if isinstance(country_code, str) else ""
+                place["region"] = region if isinstance(region, str) else ""
             return place
     if features:
         raise requests.RequestException("Geoapify omitted the place detail record.")

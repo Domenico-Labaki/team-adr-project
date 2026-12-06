@@ -46,9 +46,7 @@ implement** (see the "Sessions & Login" slides).
 - `models.py` defines the six database tables.
 - The local database is `instance/brom-el-ard.sqlite3`. Its data persists across
   restarts, and it is separate from the starter `app.db`.
-- Run `flask init-db` before the first startup and before deploying the
-  multi-city planner to an existing database. It creates the trip location
-  tables and adds each existing trip's original country and city.
+- Run `flask init-db` before the first startup to create missing tables.
 - For an existing SQLite or PostgreSQL database, run
   `python -m flask --app app upgrade-place-providers` against the intended
   database before enabling Geoapify favorites or itinerary stops. Use

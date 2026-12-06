@@ -106,19 +106,28 @@
             <noscript><p class="hint">The map needs JavaScript.</p></noscript>
         </section>
         {% endif %}
-        {% if is_favorite or can_save %}
+        {% if is_favorite or can_save or can_feature_destination %}
         <div class="save-box">
             {% if is_favorite %}
             <p>Saved to your favorites <a href="{{ url_for('favorites') }}">View favorites</a></p>
-            {% elif current_user %}
+            {% elif can_save and current_user %}
             <form method="post" action="{{ url_for('favorites_add') }}">
                 <input type="hidden" name="provider" value="{{ place.provider }}">
                 <input type="hidden" name="place_id" value="{{ place.id }}">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                 <button type="submit" class="btn save">Save to favorites</button>
             </form>
-            {% else %}
+            {% elif can_save %}
             <a href="{{ url_for('login') }}">Log in to save this place.</a>
+            {% endif %}
+            {% if can_feature_destination %}
+            <form class="feature-destination" method="post" action="{{ url_for('admin_feature_destination', place_id=place.id) }}">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <input type="hidden" name="city" value="{{ place.city }}">
+                <input type="hidden" name="country_code" value="{{ place.country_code }}">
+                <input type="hidden" name="region" value="{{ place.region or '' }}">
+                <button type="submit" class="btn">Feature {{ place.city }}</button>
+            </form>
             {% endif %}
         </div>
         {% endif %}

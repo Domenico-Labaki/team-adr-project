@@ -31,7 +31,7 @@
         <section class="panel stop-picker trip-location-planner" id="trip-planner">
           <div data-city-planning>
             <div class="trip-picker-heading">
-              <h2>Plan by city</h2>
+              <h2>{{ "Plan by city" if destination else "Choose your first city" }}</h2>
             </div>
             <div class="trip-country-tabs" data-country-tabs role="group" aria-label="Trip countries"></div>
             <div class="trip-saved-cities" data-saved-cities role="group" aria-label="Saved cities" hidden></div>
@@ -49,7 +49,6 @@
             <form method="post" action="{{ url_for('itinerary_add_city', itinerary_id=itinerary.id) }}" data-city-form hidden>
               <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
               <input type="hidden" name="city_token" value="">
-              <div data-country-fields></div>
             </form>
           </div>
           <section aria-labelledby="add-stop-title" data-stop-picker hidden>
@@ -90,12 +89,13 @@
       </div>
       {% endif %}
       
-      <p id="itinerary-map-status" class="hint" role="status"></p>
-      <!-- Map container (takes Ryan's data attributes + our lat/lon for Leaflet) -->
-      <div id="itinerary-map" class="itinerary-map" 
-           data-day-map-url="{{ url_for('itinerary_day_map', itinerary_id=itinerary.id, day=0) }}"
-           data-lat="{{ destination.latitude }}" 
-           data-lon="{{ destination.longitude }}" hidden></div>
+      {% if destination %}
+        <p id="itinerary-map-status" class="hint" role="status"></p>
+        <div id="itinerary-map" class="itinerary-map"
+             data-day-map-url="{{ url_for('itinerary_day_map', itinerary_id=itinerary.id, day=0) }}"
+             data-lat="{{ destination.latitude }}"
+             data-lon="{{ destination.longitude }}" hidden></div>
+      {% endif %}
            
       <div class="day-plans">
       {% for day, day_stops in stops | groupby("day") %}
@@ -121,7 +121,7 @@
           </ol>
         </article>
       {% else %}
-        <p class="hint">No stops added yet.</p>
+        <p class="hint">{{ "No stops added yet." if destination else "Choose a city to add stops." }}</p>
       {% endfor %}
       </div>
     </section>
@@ -199,12 +199,12 @@
     {% if itinerary.status == "draft" %}
       <section class="panel" aria-labelledby="finalize-title">
         <h2 id="finalize-title">Finalize</h2>
-        <p class="hint">A finalized itinerary can no longer be edited.</p>
+        <p class="hint">{{ "A finalized itinerary can no longer be edited." if destination else "Choose a city before finalizing your trip." }}</p>
         <form method="post"
               action="{{ url_for('itinerary_action', itinerary_id=itinerary.id) }}">
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
           <input type="hidden" name="action" value="finalize">
-          <button type="submit" class="btn save">Finalize itinerary</button>
+          <button type="submit" class="btn save"{% if not destination %} disabled{% endif %}>Finalize itinerary</button>
         </form>
       </section>
     {% endif %}

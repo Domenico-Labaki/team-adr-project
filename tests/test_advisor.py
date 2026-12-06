@@ -12,7 +12,7 @@ from sqlalchemy.exc import IntegrityError
 
 import api_client
 from app import ADVISOR_PREVIEW_SALT, app, db, limiter
-from models import Destination, Itinerary, ItineraryCity, ItineraryCountry, ItineraryStop, ItineraryStopLocation, User
+from models import Destination, Itinerary, ItineraryCity, ItineraryCountry, ItineraryStop, User
 
 
 GEOCODE_RESULT = {
@@ -440,10 +440,32 @@ class AdvisorTests(unittest.TestCase):
         ):
             start = owner.get("/advisor?manual=1")
             self.assertIn("Which countries will you visit?", start.text)
+            self.assertNotIn("Find a city", start.text)
             self.assertNotIn('name="country_code"', start.text)
             self.assertEqual(owner.get("/api/trip/catalog").json["countries"], {"FR": "France", "IT": "Italy"})
             self.assertEqual(owner.get("/api/trip/catalog?country=FR&country=IT").json["cities"],
                              {"FR": ["Lyon", "Paris"], "IT": ["Rome"]})
+
+            created = owner.post("/itineraries", data={
+                "intent": "planner", "country": ["FR", "IT"], "csrf_token": csrf,
+            })
+            self.assertEqual(created.status_code, 303)
+            draft = created.location
+            editor = owner.get(draft)
+            self.assertEqual(editor.status_code, 200)
+            self.assertIn("Choose your first city", editor.text)
+            self.assertIn("Edit draft", editor.text)
+            self.assertNotIn('id="itinerary-map"', editor.text)
+            self.assertIn(draft, owner.get("/itineraries").text)
+            self.assertEqual(other.get(draft).status_code, 404)
+            lookup.assert_not_called()
+            self.assertEqual(owner.post(draft, data={
+                "title": "Summer trip", "csrf_token": csrf,
+            }).status_code, 303)
+            self.assertIn("Summer trip", owner.get(draft).text)
+            self.assertEqual(owner.post(f"{draft}/actions", data={
+                "action": "finalize", "csrf_token": csrf,
+            }).status_code, 409)
 
             tokens = {
                 city: owner.get("/api/trip/resolve", query_string={"country": values[0], "city": city})
@@ -452,12 +474,7 @@ class AdvisorTests(unittest.TestCase):
             }
             owner.get("/api/trip/resolve?country=FR&city=Paris")
             self.assertEqual(lookup.call_count, 3)
-            created = owner.post("/itineraries", data={
-                "intent": "planner", "country": ["FR", "IT"], "city_token": tokens["Paris"], "csrf_token": csrf,
-            })
-            self.assertEqual(created.status_code, 303)
-            draft = created.location
-            for city in ("Lyon", "Rome", "Lyon"):
+            for city in ("Paris", "Lyon", "Rome", "Lyon"):
                 added = owner.post(f"{draft}/cities", data={"city_token": tokens[city], "csrf_token": csrf})
                 self.assertEqual(added.status_code, 303)
                 self.assertIn("city_id=", added.location)
@@ -465,6 +482,9 @@ class AdvisorTests(unittest.TestCase):
                 city_ids = dict(db.session.execute(db.select(Destination.city, Destination.id)).all())
                 self.assertEqual(db.session.scalar(db.select(db.func.count()).select_from(ItineraryCity)), 3)
                 self.assertEqual(set(db.session.scalars(db.select(ItineraryCountry.code))), {"FR", "IT"})
+                itinerary = db.session.scalars(db.select(Itinerary)).one()
+                self.assertEqual(itinerary.destination_id, city_ids["Paris"])
+                self.assertEqual(itinerary.title, "Summer trip")
 
             for city, count in (("Paris", 2), ("Lyon", 1), ("Rome", 1)):
                 query = {"city_id": city_ids[city]}
@@ -486,27 +506,6 @@ class AdvisorTests(unittest.TestCase):
             self.assertEqual([len(segment["stops"]) for segment in route.json["segments"]], [2, 1, 1])
             owner.get(f"{draft}/days/1/map")
             walking.assert_called_once()
-
-    def test_database_initialization_backfills_an_older_trip(self):
-        with app.app_context():
-            for table in (ItineraryStopLocation, ItineraryCity, ItineraryCountry):
-                table.__table__.drop(db.engine)
-            destination = Destination(**self.draft_preview()["destination"])
-            db.session.add(destination)
-            db.session.flush()
-            itinerary = Itinerary(user_id=self.active, destination_id=destination.id, title="Older trip")
-            db.session.add(itinerary)
-            db.session.commit()
-            itinerary_id, destination_id = itinerary.id, destination.id
-
-        for _ in range(2):
-            result = app.test_cli_runner().invoke(args=["init-db"])
-            self.assertEqual(result.exit_code, 0, result.output)
-        with app.app_context():
-            city = db.session.scalars(db.select(ItineraryCity)).one()
-            country = db.session.scalars(db.select(ItineraryCountry)).one()
-            self.assertEqual((city.itinerary_id, city.destination_id), (itinerary_id, destination_id))
-            self.assertEqual((country.itinerary_id, country.code), (itinerary_id, "LB"))
 
     def test_stop_insert_failure_rolls_back_new_destination_and_draft(self):
         owner, csrf = self.client_for(self.active)
