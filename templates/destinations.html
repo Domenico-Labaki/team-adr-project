@@ -3,7 +3,7 @@
 {% block content %}
 <h1>Browse destinations</h1>
 <p class="hint">Pick a country, then a city. We'll bring the weather, the map and places worth seeing.</p>
-<section>
+<section id="featured">
     <h2>Featured</h2>
     <div id="featured-grid" class="featured-grid">
         {% for destination in featured_destinations %}
@@ -20,6 +20,23 @@
             <p class="hint">No featured destinations yet.</p>
         {% endfor %}
     </div>
+    {% if featured_destinations and current_user and current_user.role == "admin" %}
+        <details class="panel">
+            <summary>Manage featured destinations</summary>
+            {% for destination in featured_destinations %}
+                <form method="post" action="{{ url_for('admin_feature_destination') }}" class="admin-form">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <input type="hidden" name="destination_id" value="{{ destination.id }}">
+                    <label for="featured-description-{{ destination.id }}">{{ destination.city }}, {{ destination.country }} description</label>
+                    <textarea id="featured-description-{{ destination.id }}" name="description" maxlength="2000">{{ destination.description or "" }}</textarea>
+                    <div>
+                        <button type="submit" class="btn" name="action" value="description">Save description</button>
+                        <button type="submit" class="btn" name="action" value="unfeature">Unfeature {{ destination.city }}</button>
+                    </div>
+                </form>
+            {% endfor %}
+        </details>
+    {% endif %}
 </section>
 <section>
     <h2>All countries</h2>
@@ -33,6 +50,8 @@
         </div>
         <div class="browse-panel">
             <h3 id="city-heading">Cities</h3>
+            <label for="city-filter">Filter cities</label>
+            <input type="search" id="city-filter" placeholder="e.g. Kyoto" disabled>
             <ul id="city-list" class="city-list">
                 <li class="hint">Select a country to see its cities.</li>
             </ul>
@@ -43,5 +62,6 @@
 {% endblock %}
 {% block page_scripts %}
   <script id="api-config" type="application/json">{{ public_api_config | tojson }}</script>
+  <script type="module" src="{{ url_for('static', filename='js/featured-destinations.js') }}"></script>
   <script type="module" src="{{ url_for('static', filename='js/destinations.js') }}"></script>
 {% endblock %}

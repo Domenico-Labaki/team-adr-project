@@ -280,14 +280,31 @@ button:disabled, .btn:disabled { opacity:.55; cursor:not-allowed; }
 
 /* Only one featured destination: one wide card, photo left and text right (from 700px) */
 @media (min-width:700px) {
-  .featured-grid:has(> .featured-card:only-child) { grid-template-columns:1fr; }
-  .featured-card:only-child { display:grid; grid-template-columns:minmax(0, 1.4fr) minmax(0, 1fr);
+  .featured-grid:not(.featured-grid--compact):has(> .featured-card:only-child) { grid-template-columns:1fr; }
+  .featured-grid:not(.featured-grid--compact) > .featured-card:only-child { display:grid; grid-template-columns:minmax(0, 1.4fr) minmax(0, 1fr);
                               grid-template-rows:repeat(4, min-content) 1fr;   /* text rows stay tight; the last row takes the extra photo height */
                               column-gap:1.25rem; row-gap:.25rem; padding:0; }
-  .featured-card:only-child .featured-image { grid-column:1; grid-row:1 / span 5; aspect-ratio:16 / 9; margin:0; }
-  .featured-card:only-child > h3, .featured-card:only-child > p { grid-column:2; padding:0 1.25rem 0 0; }
-  .featured-card:only-child .featured-city { font-size:1.4rem; padding-top:1.25rem; }
+  .featured-grid:not(.featured-grid--compact) > .featured-card:only-child .featured-image { grid-column:1; grid-row:1 / span 5; aspect-ratio:16 / 9; margin:0; }
+  .featured-grid:not(.featured-grid--compact) > .featured-card:only-child > h3, .featured-card:only-child > p { grid-column:2; padding:0 1.25rem 0 0; }
+  .featured-grid:not(.featured-grid--compact) > .featured-card:only-child .featured-city { font-size:1.4rem; padding-top:1.25rem; }
 }   /* credit link (added by JS) stays grey, not blue */
+
+/* Homepage featured cards */
+.featured-grid--compact { grid-template-columns:repeat(auto-fill, minmax(min(100%, 12rem), 1fr)); gap:.8rem; }
+.featured-grid--compact .featured-card { position:relative; padding-bottom:.65rem; }
+.featured-grid--compact .featured-image { position:relative; aspect-ratio:5 / 2; margin-bottom:.3rem; overflow:hidden; }
+.featured-grid--compact .featured-image img { position:absolute; inset:0; }
+.featured-grid--compact .featured-city a { color:inherit; text-decoration:none; }
+.featured-grid--compact .featured-city a::after { content:""; position:absolute; inset:0; border-radius:12px; }
+.featured-grid--compact .featured-city a:focus-visible::after { outline:2px solid var(--blue); outline-offset:-3px; }
+.featured-grid--compact .featured-credit a { position:relative; }
+.featured-grid--compact .featured-desc {
+  display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden;
+}
+.featured-grid--compact .featured-credit:empty { display:none; }
+@media (max-width:520px) {
+  .featured-grid--compact { grid-template-columns:repeat(auto-fill, minmax(min(100%, 10rem), 1fr)); }
+}
 
 /* All countries: status line, then two panels (narrow countries | wide cities) */
 .browse-status { color:#475569; margin:.25rem 0 .75rem; }
@@ -296,9 +313,10 @@ button:disabled, .btn:disabled { opacity:.55; cursor:not-allowed; }
 .browse-panel { background:#fff; border:1px solid var(--line); border-radius:12px; padding:1rem; display:flex; flex-direction:column; }
 .browse-panel h3 { margin:0 0 .75rem; color:var(--navy); }
 .browse-panel label { display:block; font-size:.9rem; color:#475569; margin-bottom:.35rem; }
-#country-filter { width:100%; padding:.55rem .7rem; border:1px solid var(--line); border-radius:8px;
+#country-filter, #city-filter { width:100%; padding:.55rem .7rem; border:1px solid var(--line); border-radius:8px;
                   font-family:inherit; font-size:1rem; }
-#country-filter:focus { border-color:var(--navy); }
+#country-filter:focus, #city-filter:focus { border-color:var(--navy); }
+#city-filter { margin-bottom:.75rem; }
 
 /* Country list: plain rows; long lists scroll inside the panel instead of stretching the page */
 .country-list { list-style:none; padding:0; margin:.75rem 0 0; max-height:22rem; overflow-y:auto; }
@@ -458,7 +476,6 @@ button:disabled, .btn:disabled { opacity:.55; cursor:not-allowed; }
 .save-box p { margin:0 0 .5rem; }
 .save-box a { color:var(--blue); font-weight:600; }
 .save-box form { margin:0; }
-.save-box .feature-destination { margin-top:.65rem; }
 .place-source { font-size:.85rem; color:#64748b; }
 
 /* Favorites: "View details" link inside each card, same side padding as the card text, natural width */

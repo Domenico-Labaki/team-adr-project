@@ -11,6 +11,25 @@
 <a href="{{ url_for('home') }}">Back to Home</a>
 {% else %}
 <h1>Explore {{ city }}</h1>
+{% if can_feature_destination %}
+<section class="panel" aria-label="Feature destination">
+  {% if destination and destination.is_featured %}
+  <a href="{{ url_for('destinations_page', _anchor='featured') }}">Manage featured destinations</a>
+  {% else %}
+  <form method="post" action="{{ url_for('admin_feature_destination') }}" class="admin-form">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="city" value="{{ city }}">
+    {% if country %}
+    <input type="hidden" name="country" value="{{ country }}">
+    {% else %}
+    <label for="feature-country">Country</label>
+    <input id="feature-country" name="country" maxlength="120" required>
+    {% endif %}
+    <button type="submit" class="btn" name="action" value="feature">Feature {{ city }}</button>
+  </form>
+  {% endif %}
+</section>
+{% endif %}
 <section id="forecast">
   <h2>Weather forecast</h2>
   <div id="forecast-data" aria-live="polite" aria-atomic="true">

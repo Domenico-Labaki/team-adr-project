@@ -400,80 +400,83 @@ def admin_user_status(user_id):
     return redirect(url_for("admin_users"))
 
 
-@app.route("/admin/destinations", methods=["GET"])
-@admin_required
-def admin_destinations():
-    destinations = db.session.scalars(
-        db.select(Destination)
-        .order_by(Destination.country, Destination.city, Destination.id)
+def find_city_destination(city, country):
+    if not city or not country:
+        return None
+    matches = db.session.scalars(
+        db.select(Destination).where(
+            db.func.lower(Destination.city) == city.lower(),
+            (db.func.lower(Destination.country) == country.lower())
+            | (db.func.lower(Destination.country_code) == country.lower()),
+        ).limit(2)
     ).all()
-    return render_template("admin/destinations.html", destinations=destinations)
+    return matches[0] if len(matches) == 1 else None
 
 
-@app.route("/admin/destinations/<int:destination_id>", methods=["POST"])
+@app.post("/admin/destinations/feature")
 @admin_required
-def admin_destination_update(destination_id):
-    if not 0 < destination_id < 2**31:
-        abort(404)
-    db.get_or_404(Destination, destination_id)
-
-    description = request.form.get("description")
-    featured = request.form.get("is_featured")
-    if description is None or featured not in {"0", "1"}:
-        flash("Submit a description field and choose whether to feature the destination.")
-        return redirect(url_for("admin_destinations"))
-
-    description = description.strip()
-    if len(description) > 2000 or "\x00" in description:
-        flash("Enter a valid description of at most 2,000 characters.")
-        return redirect(url_for("admin_destinations"))
-
-    description = description or None
-    is_featured = featured == "1"
-    changed = commit_admin_change(
-        db.update(Destination)
-        .where(
-            Destination.id == destination_id,
-            Destination.description.is_distinct_from(description)
-            | (Destination.is_featured != is_featured),
-        )
-        .values(description=description, is_featured=is_featured),
-        action="update_destination",
-        target_type="destination",
-        target_id=destination_id,
-    )
-    flash("Destination updated." if changed else "No destination changes to save.")
-    return redirect(url_for("admin_destinations"))
-
-
-@app.post("/admin/destinations/feature/<path:place_id>")
-@admin_required
-def admin_feature_destination(place_id):
-    place_url = url_for("place_page", provider=api_client.GEOAPIFY, place_id=place_id)
-    errors, data = validate_destination_request(request.form)
-    if errors:
+def admin_feature_destination():
+    action = request.form.get("action")
+    if action not in {"feature", "unfeature", "description"}:
         abort(400)
 
-    try:
-        city = api_client.resolve_destination(data["city"], data["country_code"], data["region"])
-    except (api_client.DestinationNotFound, api_client.DestinationAmbiguous):
-        flash("Could not identify the city to feature.")
-        return redirect(place_url, code=303)
-    except api_client.AdvisorProviderUnavailable:
-        flash("City lookup is temporarily unavailable. Try again.")
-        return redirect(place_url, code=303)
+    if action == "feature":
+        city = request.form.get("city", "").strip()
+        country = request.form.get("country", "").strip()
+        if not 1 <= len(city) <= 120 or not 1 <= len(country) <= 120:
+            abort(400)
+        city_url = url_for("search", city=city, country=country)
+        destination = find_city_destination(city, country)
+        if destination is None:
+            try:
+                country_code = country.upper()
+                if not re.fullmatch("[A-Z]{2}", country_code):
+                    country_code = next((
+                        code for code, name in api_client.trip_catalog([]).items()
+                        if name.casefold() == country.casefold()
+                    ), "")
+                if not country_code:
+                    flash("Choose a country from Browse destinations, then try again.")
+                    return redirect(city_url, code=303)
+                resolved = api_client.resolve_destination(city, country_code)
+            except (api_client.DestinationNotFound, api_client.DestinationAmbiguous):
+                flash("Could not identify a single city to feature.")
+                return redirect(city_url, code=303)
+            except (api_client.AdvisorProviderUnavailable, api_client.DestinationCatalogUnavailable):
+                flash("City lookup is temporarily unavailable. Try again.")
+                return redirect(city_url, code=303)
+            destination = save_destination(get_current_user().id, resolved)
+        return_url = url_for("search", city=destination.city, country=destination.country)
+    else:
+        destination_id = request.form.get("destination_id", type=int)
+        if destination_id is None or not 0 < destination_id < 2**31:
+            abort(404)
+        destination = db.get_or_404(Destination, destination_id)
+        return_url = url_for("destinations_page", _anchor="featured")
 
-    destination = save_destination(get_current_user().id, city)
+    if action == "description":
+        description = request.form.get("description")
+        if description is None:
+            abort(400)
+        description = description.strip()
+        if len(description) > 2000 or "\x00" in description:
+            flash("Enter a valid description of at most 2,000 characters.")
+            return redirect(return_url, code=303)
+        values = {"description": description or None}
+        differs = Destination.description.is_distinct_from(values["description"])
+    else:
+        is_featured = action == "feature"
+        values = {"is_featured": is_featured}
+        differs = Destination.is_featured.is_not(is_featured)
+
     changed = commit_admin_change(
-        db.update(Destination)
-        .where(Destination.id == destination.id, Destination.is_featured.is_(False))
-        .values(is_featured=True),
+        db.update(Destination).where(Destination.id == destination.id, differs).values(**values),
         action="update_destination",
         target_type="destination",
         target_id=destination.id,
     )
-    flash(f"{destination.city} is now featured." if changed else f"{destination.city} is already featured.")
-    return redirect(place_url, code=303)
+    flash("Destination updated." if changed else "No destination changes to save.")
+    return redirect(return_url, code=303)
 
 
 ADVISOR_PREVIEW_SALT = "advisor-preview-v1"
@@ -1214,7 +1217,10 @@ def home():
         .where(Destination.is_featured.is_(True))
         .order_by(Destination.country, Destination.city, Destination.id)
     ).all()
-    return render_template("home.html", featured_destinations=featured_destinations)
+    return render_template(
+        "home.html", featured_destinations=featured_destinations,
+        public_api_config={"wikimediaUrl": app.config["WIKIMEDIA_API_URL"]},
+    )
 
 
 @app.route("/search")
@@ -1228,8 +1234,12 @@ def search():
         "forecastUrl": app.config["FORECAST_API_URL"],
         "wikimediaUrl": app.config["WIKIMEDIA_API_URL"],
     }
+    user = get_current_user()
+    can_feature_destination = user is not None and user.role == "admin"
+    destination = find_city_destination(city, country) if can_feature_destination else None
     return render_template(
-        "results.html", city=city, country=country, public_api_config=public_api_config
+        "results.html", city=city, country=country, public_api_config=public_api_config,
+        can_feature_destination=can_feature_destination, destination=destination,
     )
 
 @app.route("/destinations", methods=["GET"])
@@ -1241,8 +1251,6 @@ def destinations_page():
     ).all()
     public_api_config = {
         "countriesNowUrl": app.config["COUNTRIESNOW_API_URL"],
-        "unsplashUrl": app.config["UNSPLASH_API_URL"],
-        "unsplashKey": app.config["UNSPLASH_ACCESS_KEY"],
         "wikimediaUrl": app.config["WIKIMEDIA_API_URL"],
     }
     return render_template(
@@ -1384,15 +1392,9 @@ def place_page(provider, place_id):
         (favorite.provider, favorite.place_id) == (place["provider"], place["id"])
         for favorite in user.favorites
     )
-    can_feature_destination = (
-        user is not None and user.role == "admin" and provider == api_client.GEOAPIFY
-        and isinstance(place.get("city"), str) and bool(place["city"].strip())
-        and bool(re.fullmatch("[A-Za-z]{2}", place.get("country_code") or ""))
-    )
     return render_template(
         "place.html", place=place, is_favorite=is_favorite,
         can_save=place["provider"] in app.config["ALLOWED_PROVIDERS"], city=city,
-        can_feature_destination=can_feature_destination,
         check_in=check_in, check_out=check_out, adults=adults, currency=currency,
         public_api_config={
             "geoapifyKey": app.config["GEOAPIFY_API_KEY"],

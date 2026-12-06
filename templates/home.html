@@ -41,18 +41,21 @@
 <section id="featured">
   <h2>Featured Destinations</h2>
   {% if featured_destinations %}
-    <ul>
+    <div id="featured-grid" class="featured-grid featured-grid--compact">
       {% for destination in featured_destinations %}
-        <li>
-          <a href="{{ url_for('search', city=destination.city, country=destination.country) }}">
-            {{ destination.city }}, {{ destination.country }}
-          </a>
+        <article class="featured-card" data-city="{{ destination.city }}" data-country="{{ destination.country }}">
+          <div class="featured-image"></div>
+          <h3 class="featured-city">
+            <a href="{{ url_for('search', city=destination.city, country=destination.country) }}">{{ destination.city }}</a>
+          </h3>
+          <p class="featured-country">{{ destination.country }}</p>
           {% if destination.description %}
-            <p>{{ destination.description }}</p>
+            <p class="featured-desc">{{ destination.description }}</p>
           {% endif %}
-        </li>
+          <p class="featured-credit"></p>
+        </article>
       {% endfor %}
-    </ul>
+    </div>
   {% else %}
     <p class="hint">No featured destinations yet.</p>
   {% endif %}
@@ -61,4 +64,8 @@
 
 {% block page_scripts %}
 <script type="module" src="{{ url_for('static', filename='js/home.js') }}"></script>
+{% if featured_destinations %}
+<script id="api-config" type="application/json">{{ public_api_config | tojson }}</script>
+<script type="module" src="{{ url_for('static', filename='js/featured-destinations.js') }}"></script>
+{% endif %}
 {% endblock %}
