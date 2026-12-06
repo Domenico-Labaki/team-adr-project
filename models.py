@@ -1,8 +1,10 @@
 """The six database models in the Brom el ARD application."""
 
 from flask_sqlalchemy import SQLAlchemy
+from sqlalchemy import MetaData, inspect
 
 db = SQLAlchemy()
+PLACE_PROVIDER_CHECK = "provider IN ('yelp', 'overpass', 'geoapify')"
 
 
 class Timestamps:
@@ -40,7 +42,7 @@ class Favorite(db.Model):
         db.DateTime(timezone=True), nullable=False, server_default=db.func.now()
     )
     __table_args__ = (
-        db.CheckConstraint("provider IN ('yelp', 'overpass')", name="favorite_provider"),
+        db.CheckConstraint(PLACE_PROVIDER_CHECK, name="favorite_provider"),
         db.UniqueConstraint("user_id", "provider", "place_id", name="favorite_owner_place"),
     )
 
@@ -94,7 +96,7 @@ class ItineraryStop(Timestamps, db.Model):
     position = db.Column(db.Integer, nullable=False)
     note = db.Column(db.Text)
     __table_args__ = (
-        db.CheckConstraint("provider IN ('yelp', 'overpass')", name="itinerary_stop_provider"),
+        db.CheckConstraint(PLACE_PROVIDER_CHECK, name="itinerary_stop_provider"),
         db.CheckConstraint("day > 0 AND position > 0", name="itinerary_stop_positive_order"),
         db.UniqueConstraint("itinerary_id", "day", "position", name="itinerary_stop_slot"),
     )
@@ -110,3 +112,40 @@ class AuditLog(db.Model):
     created_at = db.Column(
         db.DateTime(timezone=True), nullable=False, server_default=db.func.now()
     )
+
+
+def upgrade_place_providers():
+    """Widen the provider checks in existing SQLite and PostgreSQL tables."""
+    with db.engine.begin() as connection:
+        sqlite = connection.dialect.name == "sqlite"
+        if sqlite:
+            connection.exec_driver_sql("BEGIN IMMEDIATE")
+        else:
+            connection.exec_driver_sql("LOCK TABLE favorite, itinerary_stop IN ACCESS EXCLUSIVE MODE")
+
+        for table in (Favorite.__table__, ItineraryStop.__table__):
+            name = table.name
+            constraint = f"{name}_provider"
+            checks = inspect(connection).get_check_constraints(name)
+            if any(check["name"] == constraint and "'geoapify'" in check["sqltext"] for check in checks):
+                continue
+
+            if not sqlite:
+                connection.exec_driver_sql(
+                    f"ALTER TABLE {name} DROP CONSTRAINT IF EXISTS {constraint}, "
+                    f"ADD CONSTRAINT {constraint} CHECK ({PLACE_PROVIDER_CHECK})"
+                )
+                continue
+
+            # SQLite requires a table rebuild to change a CHECK constraint.
+            metadata = MetaData()
+            for foreign_key in table.foreign_keys:
+                foreign_key.column.table.to_metadata(metadata)
+            replacement = table.to_metadata(metadata, name=f"{name}_place_upgrade")
+            replacement.create(connection)
+            columns = ", ".join(table.columns.keys())
+            connection.exec_driver_sql(
+                f"INSERT INTO {replacement.name} ({columns}) SELECT {columns} FROM {name}"
+            )
+            table.drop(connection)
+            connection.exec_driver_sql(f"ALTER TABLE {replacement.name} RENAME TO {name}")

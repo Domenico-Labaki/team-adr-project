@@ -9,6 +9,9 @@ button, input { font-family:inherit; }
 .nav nav a { color:#dbe6ff; text-decoration:none; margin-left:1rem; }
 .nav nav a:hover { color:#fff; }
 .nav .who { margin-left:1rem; color:#9db7e8; font-size:.9rem; }
+/* Nav links wrap onto a second line instead of running off the screen (admins have 6 links) */
+.nav nav { display:flex; flex-wrap:wrap; align-items:center; justify-content:flex-end; gap:.4rem 1rem; min-width:0; }
+.nav nav a, .nav .who, .nav nav .nav-logout { margin-left:0; }
 /* Log out is a POST form (CSRF-safe), styled to look like the other nav links */
 .nav-logout { display:inline; margin:0 0 0 1rem; }
 .nav .nav-logout button { background:none; border:0; padding:0; margin:0; border-radius:0; color:#dbe6ff;
@@ -30,81 +33,98 @@ h1 { color:var(--navy); }
 .search input { flex:1; min-width:0; padding:.6rem .8rem; border:1px solid var(--line); border-radius:8px; font-size:1rem; }
 .search label { font-weight:600; }
 .search button, .btn, button[type=submit] { background:var(--blue); color:#fff; border:0; padding:.6rem 1rem;
-       border-radius:8px; font-size:1rem; cursor:pointer; text-decoration:none; display:inline-block; }
-.search button:hover, .btn:hover { background:var(--navy); }
-.btn.remove { background:#c0392b; } .btn.save { background:#2e7d32; }
-.cards { display:grid; grid-template-columns:repeat(auto-fill, minmax(180px,1fr)); gap:1rem; margin-top:1rem; }
-.card { background:var(--bg); border:1px solid var(--line); border-radius:10px; overflow:hidden;
-        text-decoration:none; color:#1f2937; display:flex; flex-direction:column; }
-.card img { width:100%; height:150px; object-fit:cover; display:block; }
-.card span { padding:.6rem; font-weight:600; }
-.card form { padding:0 .6rem .6rem; }
-.detail .hero { max-width:420px; width:100%; border-radius:12px; margin:.5rem 0 1rem; }
-.description { line-height:1.6; }
-.auth { display:flex; flex-direction:column; gap:.3rem; max-width:360px; }
-.auth label { display:flex; flex-direction:column; font-weight:600; margin-top:.6rem; }
-.auth input { padding:.55rem .7rem; border:1px solid var(--line); border-radius:8px; font-size:1rem; }
-.auth button { margin-top:1rem; }
+       border-radius:8px; /* Rounds button corners to match the form controls. */ font-size:1rem; /* Keeps button text readable and consistent. */ cursor:pointer; /* Shows that the element can be clicked. */ text-decoration:none; /* Removes underlines when the shared class is applied to links. */ display:inline-block; /* Lets links behave like buttons while accepting padding and dimensions. */ }
+.search button:hover, .btn:hover { background:var(--navy); /* Darkens interactive buttons when the pointer is over them. */ }
+.btn.remove { background:#c0392b; /* Marks destructive remove actions with the alert red. */ } .btn.save { background:#2e7d32; /* Marks save actions with a positive green. */ }
+.cards { display:grid; /* Arranges cards in a responsive grid. */ grid-template-columns:repeat(auto-fill, minmax(180px,1fr)); /* Creates as many columns as fit, with usable minimum widths. */ gap:1rem; /* Separates neighboring cards. */ margin-top:1rem; /* Adds space above the card collection. */ }
+.card { background:var(--bg); /* Gives each card a soft contrast against the page. */ border:1px solid var(--line); /* Defines the card edge subtly. */ border-radius:10px; /* Rounds the card corners. */ overflow:hidden; /* Clips images and children to the rounded card boundary. */
+        text-decoration:none; /* Prevents card links from displaying underlines. */ color:#1f2937; /* Sets a dark readable card-text color. */ display:flex; /* Makes the card's internal content a flex layout. */ flex-direction:column; /* Stacks the image, title, and form vertically. */ }
+.card img { width:100%; /* Makes the card image span the full card width. */ height:150px; /* Gives all card images a consistent visual height. */ object-fit:cover; /* Crops images to fill the box without distortion. */ display:block; /* Removes inline-image baseline spacing. */ }
+.card span { padding:.6rem; /* Adds space around the card title or label. */ font-weight:600; /* Emphasizes the card title. */ }
+.card form { padding:0 .6rem .6rem; /* Aligns form controls with the title and adds bottom space. */ }
+.detail .hero { max-width:420px; /* Prevents the detail image from becoming excessively wide. */ width:100%; /* Allows the image to shrink responsively within its parent. */ border-radius:12px; /* Rounds the detail image corners. */ margin:.5rem 0 1rem; /* Adds space above and below the image. */ }
+.description { line-height:1.6; /* Improves readability by increasing vertical spacing in descriptions. */ }
+.auth { display:flex; /* Uses flexbox to arrange authentication controls. */ flex-direction:column; /* Stacks labels, inputs, and buttons vertically. */ gap:.3rem; /* Adds a small consistent gap between controls. */ max-width:360px; /* Keeps authentication forms compact and readable. */ }
+.auth label { display:flex; /* Allows the label to control its input layout. */ flex-direction:column; /* Places each input below its label text. */ font-weight:600; /* Makes field labels easy to scan. */ margin-top:.6rem; /* Separates each field from the previous one. */ }
+.auth input { padding:.55rem .7rem; /* Adds comfortable typing space inside inputs. */ border:1px solid var(--line); /* Draws a subtle input outline. */ border-radius:8px; /* Rounds input corners. */ font-size:1rem; /* Uses a readable input text size. */ }
+.auth button { margin-top:1rem; /* Separates the submit button from the final input. */ }
 
-/* ---------- Destination screen ---------- */
-body.destination-page { background:#f7f9fb; }
-body.destination-page .container { max-width:1020px; }
-.container section { margin-top:1.75rem; }
-.container section h2 { color:var(--navy); margin-bottom:.6rem; }
-.destination-page section { margin-top:2.25rem; }
-.destination-page section h2 { display:flex; align-items:center; gap:.65rem; color:var(--navy); margin-bottom:.9rem; }
-.destination-page section h2::before { content:""; width:5px; height:1.2rem; border-radius:8px; background:#6e9bb8; }
-.map { height:320px; border:1px solid #d6e0e8; border-radius:12px; background:var(--bg); box-shadow:0 4px 14px rgba(14,59,92,.05); }
-#forecast-data { display:block; }
-.weather-summary { display:grid; grid-template-columns:minmax(0, 1.15fr) minmax(260px, .85fr); gap:1.5rem;
-                   padding:1.25rem; border:1px solid #d8e2e9; border-radius:16px;
-                   background:#f0f5f8; box-shadow:0 5px 16px rgba(14,59,92,.05); }
-.weather-summary .cityCardImage { width:100%; min-height:280px; height:100%; object-fit:cover; border-radius:11px; }
-.current-weather-info { display:flex; flex-direction:column; justify-content:center; gap:.75rem; padding:.4rem; }
-.current-weather-info h3 { color:var(--navy); font-size:1.5rem; margin:0; }
-.current-weather-info .tempDisplay { font-size:3.4rem; font-weight:800; line-height:1; color:var(--navy); margin:.4rem 0; }
-.weather-condition { display:flex; align-items:center; gap:.5rem; font-size:1.1rem; font-weight:600; color:#405563; margin:0; }
-.weather-details { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:.75rem; margin-top:.4rem; }
-.weather-details p { display:flex; flex-direction:column; gap:.3rem; margin:0; padding:.85rem; border-radius:10px; background:#fff; border:1px solid #dce5ec; }
-.weather-details span { color:#64748b; font-size:.85rem; }
-.weather-details strong { color:var(--ink); font-size:1.05rem; }
-.daily-forecast-title { color:var(--navy); margin:1.5rem 0 .75rem; }
-.daily-forecast { display:grid; grid-template-columns:repeat(auto-fit,minmax(140px,1fr)); gap:.8rem; }
-.daily-forecast-card { display:flex; flex-direction:column; align-items:flex-start; gap:.65rem; padding:1rem; border:1px solid #dce5ec; border-radius:12px; background:#fff; box-shadow:0 3px 10px rgba(14,59,92,.035); transition:transform .18s ease, box-shadow .18s ease; }
-.daily-forecast-card:hover { transform:translateY(-2px); box-shadow:0 6px 14px rgba(14,59,92,.08); }
-.daily-forecast-card strong { color:var(--navy); }
-.daily-forecast-card span:nth-child(2) { font-size:1.5rem; }
-#places-list { margin-top:.75rem; }
-.place-cards { display:grid; grid-template-columns:repeat(auto-fill,minmax(230px,1fr)); gap:1rem; }
-.place-card { display:flex; flex-direction:column; align-items:flex-start; gap:.55rem; padding:.85rem; border:1px solid #dce5ea; border-radius:12px; background:#fff; box-shadow:0 4px 12px rgba(14,59,92,.04); transition:transform .18s ease, box-shadow .18s ease; }
-.place-card:hover { transform:translateY(-2px); box-shadow:0 7px 16px rgba(14,59,92,.08); }
-.place-card .place-image { width:100%; height:150px; object-fit:cover; border-radius:9px; background:var(--bg); }
-.place-card h3 { margin:0; color:var(--navy); }
-.place-card p { margin:0; line-height:1.45; }
-.place-card .place-type { padding:.25rem .65rem; border-radius:999px; background:#edf3f7; color:#345d78; font-size:.85rem; font-weight:700; }
-.place-card a, .places-credit a { color:var(--blue); }
-.places-credit { color:#64748b; font-size:.85rem; margin-top:1rem; }
-.errorDisplay { color:var(--err); }
+/* ==========================================================================
+   Destination Results Screen
+   ========================================================================== */
+body.destination-page { background:#f7f9fb; /* Gives destination results a lightly tinted page background. */ }
+body.destination-page .container { max-width:1020px; /* Allows the results view a little more horizontal room. */ }
+.container section { margin-top:1.75rem; /* Separates major content sections vertically. */ }
+.container section h2 { color:var(--navy); /* Applies the primary heading color to section headings. */ margin-bottom:.6rem; /* Adds space between a heading and its section content. */ }
+.destination-page section { margin-top:2.25rem; /* Creates generous separation between destination sections. */ }
+.destination-page section h2 { display:flex; /* Places the decorative marker and heading text in one row. */ align-items:center; /* Vertically centers the marker with the heading. */ gap:.65rem; /* Separates the marker from the heading text. */ color:var(--navy); /* Uses the primary heading color. */ margin-bottom:.9rem; /* Separates the heading from the results below it. */ }
+.destination-page section h2::before { content:""; /* Creates the decorative marker as a pseudo-element. */ width:5px; /* Sets the marker's narrow horizontal thickness. */ height:1.2rem; /* Makes the marker approximately heading-height. */ border-radius:8px; /* Rounds the marker ends. */ background:#6e9bb8; /* Colors the marker with a muted blue accent. */ }
+.map { width:100%; /* Makes the map fill its containing section horizontally. */ height:320px; /* Provides enough vertical area for map interaction. */ border:1px solid #d6e0e8; /* Defines a subtle map boundary. */ border-radius:12px; /* Rounds the map container corners. */ background:var(--bg); /* Provides a placeholder background while the map loads. */ box-shadow:0 4px 14px rgba(14,59,92,.05); /* Adds gentle separation from the page. */ }
 
-/* ---------- Home hero (Dolomites photo + boarding-pass form) ---------- */
+/* Balanced weather forecast container */
+#forecast-data { display:block; /* Makes the forecast wrapper occupy its own block row. */ width:100%; /* Lets the forecast use the full available section width. */ }
+.weather-summary { display:grid; grid-template-columns:minmax(210px, .72fr) minmax(0, 1.28fr); gap:1.25rem;
+                   align-items:center; /* Vertically centers the image and current-weather information. */ padding:1.1rem; /* Adds space inside the summary card. */ border:1px solid #d8e2e9; /* Defines the summary card edge. */ border-radius:16px; /* Gives the summary card generous rounded corners. */
+                   background:#f0f5f8; /* Adds a pale blue-gray background to distinguish the summary. */ box-shadow:0 5px 16px rgba(14,59,92,.05); /* Adds a subtle lifted-card effect. */ }
+.weather-summary .cityCardImage { width:100%; /* Fills the image column horizontally. */ min-height:0; /* Allows the image to shrink below intrinsic minimum sizing. */ max-height:195px; /* Prevents tall source images from dominating the summary. */ height:195px; /* Gives current-weather images a consistent height. */ object-fit:cover; /* Crops the image without stretching it. */ border-radius:11px; /* Rounds the image corners. */ }
+.current-weather-info { display:flex; /* Creates a flexible information column. */ flex-direction:column; /* Stacks city, temperature, condition, and details. */ justify-content:center; /* Centers the information vertically beside the image. */ gap:.55rem; /* Adds consistent spacing between information blocks. */ padding:.2rem; /* Adds a small inner buffer around the text. */ }
+.current-weather-info h3 { color:var(--navy); /* Highlights the city name with the primary color. */ font-size:1.3rem; /* Makes the city name larger than body text. */ margin:0; /* Removes the browser's default heading margins. */ }
+.current-weather-info .tempDisplay { font-size:2.65rem; /* Makes the current temperature the visual focal point. */ font-weight:800; /* Gives the temperature strong visual emphasis. */ line-height:1; /* Keeps the large temperature block compact vertically. */ color:var(--navy); /* Uses the primary color for the temperature. */ margin:.25rem 0; /* Adds slight separation above and below the temperature. */ }
+.weather-condition { display:flex; /* Places an icon and condition text in one row. */ align-items:center; /* Vertically centers the row contents. */ gap:.5rem; /* Separates the icon from the condition text. */ font-size:1.05rem; /* Makes the condition slightly larger than body text. */ font-weight:600; /* Emphasizes the condition. */ color:#405563; /* Uses a muted dark blue-gray for secondary information. */ margin:0; /* Removes default paragraph spacing. */ }
+.weather-details { display:grid; /* Arranges detail items in a small grid. */ grid-template-columns:repeat(2, minmax(0, 1fr)); /* Creates two equal-width detail columns. */ gap:.7rem; /* Separates the detail tiles. */ margin-top:.3rem; /* Adds a small gap above the detail grid. */ }
+.weather-details p { display:flex; /* Makes each detail tile a flexible container. */ flex-direction:column; /* Stacks the label and value. */ gap:.25rem; /* Separates label text from its value. */ margin:0; /* Removes default paragraph margins. */ padding:.7rem .8rem; /* Adds room inside each detail tile. */ border-radius:10px; /* Rounds detail tile corners. */ background:#fff; /* Keeps detail tiles distinct from the summary background. */ border:1px solid #dce5ec; /* Defines each tile with a light border. */ }
+.weather-details span { color:#64748b; /* Makes detail labels quieter than their values. */ font-size:.84rem; /* Keeps labels compact. */ }
+.weather-details strong { color:var(--ink); /* Uses the primary text color for important values. */ font-size:1rem; /* Keeps values at a readable standard size. */ }
+.daily-forecast-title { color:var(--navy); /* Uses the primary color for the forecast heading. */ margin:1.35rem 0 .7rem; /* Adds separation above and below the heading. */ }
+.daily-forecast { display:grid; /* Arranges forecast days in a responsive grid. */ grid-template-columns:repeat(auto-fit,minmax(130px,1fr)); /* Fits as many day cards as the available width allows. */ gap:.75rem; /* Separates individual day cards. */ }
+.daily-forecast-card { display:flex; /* Creates a flexible forecast card layout. */ flex-direction:column; /* Stacks date, icon, and forecast values vertically. */ align-items:flex-start; /* Keeps card contents aligned to the left edge. */ gap:.55rem; /* Separates the card's content rows. */ padding:.85rem; /* Adds inner breathing room. */ border:1px solid #dce5ec; /* Defines a light card boundary. */ border-radius:12px; /* Rounds forecast card corners. */ background:#fff; /* Gives each card a clean white surface. */ box-shadow:0 3px 10px rgba(14,59,92,.035); /* Adds a very subtle elevation effect. */ transition:transform .18s ease, box-shadow .18s ease; /* Smooths hover movement and shadow changes. */ }
+.daily-forecast-card:hover { transform:translateY(-2px); /* Lifts the card slightly to show it is interactive. */ box-shadow:0 6px 14px rgba(14,59,92,.08); /* Strengthens the shadow while hovering. */ }
+.daily-forecast-card strong { color:var(--navy); /* Highlights the most important forecast text. */ }
+.daily-forecast-card span:nth-child(2) { font-size:1.4rem; /* Enlarges the forecast icon or second data item. */ }
+
+/* Horizontal places row stretched across the width below the map */
+#places-list { display:flex; /* Places cards are arranged with flexbox in a single horizontal row. */ flex-direction:row; /* Sets the default direction from left to right. */ gap:1.5rem; /* Adds space between place cards. */ width:100%; /* Allows the row to span its section. */ margin-top:.9rem; /* Separates the row from the map or heading above it. */ align-items:stretch; /* Makes cards share the row's available height. */ }
+#places-list .place-card { flex:1 1 0; /* Gives each place card an equal share of available width. */ min-width:0; /* Allows cards to shrink without causing horizontal overflow. */ width:100%; /* Makes each card fill its assigned flex area. */ }
+#places-list .place-cards { flex:1 1 auto; /* Lets the card grid fill the whole row so auto-fill can make several columns. */ min-width:0; /* Allows the grid to shrink on small screens without overflow. */ }
+.place-cards { display:grid; /* Provides a general responsive grid for place cards. */ grid-template-columns:repeat(auto-fill,minmax(230px,1fr)); /* Creates columns with a 230px minimum. */ gap:1rem; /* Separates place cards in the grid. */ }
+.place-card { display:flex; /* Makes each place card a flexible vertical layout. */ flex-direction:column; /* Stacks image, title, details, and link. */ align-items:flex-start; /* Aligns card contents to the left. */ gap:.75rem; /* Adds consistent spacing between card contents. */ padding:1.1rem; /* Adds inner space around the card content. */ border:1px solid #dce5ea; /* Defines a subtle card outline. */ border-radius:12px; /* Rounds the place card corners. */ background:#fff; /* Gives place cards a clean white surface. */ box-shadow:0 4px 12px rgba(14,59,92,.04); /* Adds gentle separation from the background. */ transition:transform .18s ease, box-shadow .18s ease; /* Smooths hover elevation changes. */ }
+.place-card:hover { transform:translateY(-2px); /* Moves the card slightly upward as feedback on hover. */ box-shadow:0 7px 16px rgba(14,59,92,.08); /* Increases elevation while hovering. */ }
+.place-card .place-image,
+.place-card .place-image-unavailable { width:100%; /* Makes both image states span the card width. */ height:155px; /* Gives place images a consistent height. */ border-radius:9px; /* Rounds the image or placeholder corners. */ background:var(--bg); /* Provides a soft fallback surface behind image content. */ }
+.place-card .place-image { object-fit:cover; /* Crops available images neatly without distorting them. */ }
+.place-card .place-image-unavailable { display:flex; /* Enables centered placeholder text. */ align-items:center; /* Centers the placeholder text vertically. */ justify-content:center; /* Centers the placeholder text horizontally. */ color:#64748b; /* Uses muted text for unavailable-image messaging. */ font-size:.9rem; /* Keeps the placeholder message compact. */ }
+.place-card h3 { margin:0; /* Removes default heading margins to let the card gap control spacing. */ color:var(--navy); /* Highlights place names with the primary color. */ }
+.place-card p { margin:0; /* Removes default paragraph margins for predictable card spacing. */ line-height:1.45; /* Improves readability of place descriptions. */ }
+.place-card .place-details { display:-webkit-box; /* Enables the legacy-compatible line-clamping layout. */ -webkit-line-clamp:4; /* Limits long details to four visible lines. */ -webkit-box-orient:vertical; /* Makes the clamping box vertical. */ overflow:hidden; /* Hides text beyond the line limit. */ font-size:.92rem; /* Makes supporting details slightly smaller. */ color:#405563; /* Uses a muted dark blue-gray for descriptions. */ }
+.place-card .place-type { padding:.25rem .65rem; /* Adds space inside the type badge. */ border-radius:999px; /* Creates a pill-shaped badge. */ background:#edf3f7; /* Gives the badge a pale blue-gray fill. */ color:#345d78; /* Provides readable contrast for the badge text. */ font-size:.85rem; /* Keeps the badge text compact. */ font-weight:700; /* Makes the category easy to identify. */ }
+.place-card a[href] { margin-top:auto; /* Pushes the link to the bottom when cards have different content lengths. */ padding-top:.25rem; /* Adds a small gap above the link. */ font-weight:600; /* Gives the link enough emphasis to be discoverable. */ }
+.place-card a, .places-credit a { color:var(--blue); /* Uses the standard link blue for place links and credits. */ }
+.places-credit { color:#64748b; /* Makes attribution text visually secondary. */ font-size:.85rem; /* Keeps attribution compact. */ margin-top:1rem; /* Separates attribution from the place cards. */ }
+.errorDisplay { color:var(--err); /* Applies the shared alert color to API or display errors. */ }
+
+/* ==========================================================================
+   Home Hero & Boarding-Pass Form
+   ========================================================================== */
 /* On the home page only, the nav floats transparently over the photo */
-.home .nav { position:absolute; top:0; left:0; right:0; z-index:10;
-             background:linear-gradient(rgba(0,0,0,.35), transparent); }
-.home .nav nav a { color:#fff; }
+.home .nav { position:absolute; /* Removes the home navigation from normal flow so it overlays the hero. */ top:0; /* Anchors the navigation to the top edge. */ left:0; /* Anchors it to the left edge. */ right:0; /* Stretches it across the viewport. */ z-index:10; /* Keeps the navigation above the hero image and overlays. */
+             background:linear-gradient(rgba(0,0,0,.35), transparent); /* Adds a dark-to-transparent overlay behind white links. */ }
+.home .nav nav a { color:#fff; /* Ensures home-page links remain visible over the hero photo. */ }
 
-.home .hero { position:relative; min-height:clamp(520px, 80vh, 760px); display:flex; flex-direction:column;
-        justify-content:flex-end; color:#fff;
+.home .hero { position:relative; /* Establishes a positioning context for hero children. */ min-height:clamp(520px, 80vh, 760px); /* Keeps the hero tall while adapting between viewport and fixed limits. */ display:flex; /* Uses flexbox to position the hero content. */ flex-direction:column; /* Stacks hero content vertically. */
+        justify-content:flex-end; /* Anchors the hero content toward the bottom of the image. */ color:#fff; /* Makes hero text white over the darkened image. */
         background:linear-gradient(90deg, rgba(14,59,92,.55), rgba(14,59,92,0) 65%),
                    linear-gradient(rgba(14,59,92,.55), rgba(14,59,92,.10) 45%, rgba(14,59,92,.45)),
                    url('images/hero-dolomites.jpg') center 30% / cover no-repeat; }
-.hero-inner { width:100%; max-width:980px; margin:0 auto; padding:7rem 1.2rem 3.5rem; }
-.home .hero h1 { color:#fff; font-size:clamp(2.6rem, 7vw, 4.75rem); font-weight:800; line-height:1;
-           letter-spacing:-.02em; margin:0 0 .75rem; text-shadow:0 2px 18px rgba(0,0,0,.35); }
-.hero-lead { font-size:1.2rem; max-width:34ch; margin:0 0 2rem; text-shadow:0 1px 10px rgba(0,0,0,.45); }
+.hero-inner { width:100%; /* Lets hero content use the available container width. */ max-width:980px; /* Keeps hero text aligned with the main page width. */ margin:0 auto; /* Centers the hero content horizontally. */ padding:7rem 1.2rem 3.5rem; /* Reserves space above and below the hero content. */ }
+.home .hero h1 { color:#fff; /* Keeps the hero title readable over the image. */ font-size:clamp(2.6rem, 7vw, 4.75rem); /* Scales the title smoothly between phone and desktop sizes. */ font-weight:800; /* Gives the main title strong visual weight. */ line-height:1; /* Keeps the large title block compact. */
+           letter-spacing:-.02em; /* Slightly tightens large title lettering. */ margin:0 0 .75rem; /* Removes default margins and adds space below the title. */ text-shadow:0 2px 18px rgba(0,0,0,.35); /* Improves title contrast against the photograph. */ }
+.hero-lead { font-size:1.2rem; /* Makes the supporting hero message larger than body text. */ max-width:34ch; /* Limits line length for comfortable reading. */ margin:0 0 2rem; /* Adds space before the boarding-pass form. */ text-shadow:0 1px 10px rgba(0,0,0,.45); /* Improves readability over variable image brightness. */ }
 
 /* The ticket: white card, two fields, dashed tear line, stub with the button */
-.ticket { --stub:11rem; display:flex; background:#fff; color:var(--ink); border-radius:16px;
-          /* two half-circle 'punches' cut out where the tear line meets the top and bottom edge */
+.ticket { --stub:11rem; display:flex; position:relative; isolation:isolate; color:var(--ink); }
+/* Mask only the paper surface so the suggestions can extend past the ticket. */
+.ticket::before { content:""; position:absolute; inset:0; z-index:-1; pointer-events:none;
+          background:#fff; border-radius:16px;
           -webkit-mask:radial-gradient(circle 12px at calc(100% - var(--stub)) 0, transparent 97%, #000 100%),
                        radial-gradient(circle 12px at calc(100% - var(--stub)) 100%, transparent 97%, #000 100%);
           -webkit-mask-composite:source-in;
@@ -116,34 +136,51 @@ body.destination-page .container { max-width:1020px; }
 .ticket-field label { font-size:.8rem; font-weight:700; color:var(--navy); margin-bottom:.35rem; }
 .ticket-field input { border:0; border-bottom:2px solid var(--line); padding:.35rem 0; font-size:1.2rem;
                       color:var(--ink); background:transparent; }
-.ticket-field input:focus { border-bottom-color:var(--navy); }  /* Week 12: outline no longer removed */
-.ticket-stub { width:var(--stub); display:flex; align-items:center; justify-content:center;
-               border-left:2px dashed var(--line); padding:0 1rem; }
+.ticket-field input:focus { border-bottom-color:var(--navy); }
+/* Ticket fields: instead of the apricot box, focus shows a thicker navy underline
+   (still clearly visible for keyboard users, so focus is never invisible) */
+.ticket-field input:focus-visible { outline:none; border-bottom-color:var(--navy); box-shadow:0 1px 0 var(--navy); }
+.ticket-stub { width:var(--stub); position:relative; display:flex; align-items:center; justify-content:center;
+               padding:0 1rem 0 calc(1rem + 2px); }
+.ticket-stub::before { content:""; position:absolute; inset:12px auto 12px 0;
+                       border-left:2px dashed var(--line); }
 .ticket button { background:var(--apricot); color:var(--navy); font-weight:700; font-size:1.05rem;
                  padding:.85rem 1.6rem; border-radius:10px; }
 .ticket button:hover { background:var(--apricot-dark); }
 .ticket button:focus-visible { outline:3px solid var(--navy); outline-offset:2px; }
+/* "Not sure where to go? Browse destinations" under the ticket: white on the photo,
+   shadow for readability, underlined link so it is clearly clickable */
+.hero-browse { margin:1rem 0 0; font-size:1rem; color:#fff; text-shadow:0 1px 8px rgba(0,0,0,.5); }
+.hero-browse a { color:#fff; font-weight:700; text-decoration:underline; text-underline-offset:3px; }
+.hero-browse a:hover { color:var(--apricot); }
 
-/* ---------- Footer ---------- */
-.site-footer { text-align:center; padding:1rem 1.2rem; border-top:1px solid var(--line);
-               color:#64748b; font-size:.85rem; margin-top:2rem; }
-.site-footer p { margin:0; }
+/* ==========================================================================
+   Footer
+   ========================================================================== */
+.site-footer { text-align:center; /* Centers footer content. */ padding:1rem 1.2rem; /* Adds vertical and horizontal space inside the footer. */ border-top:1px solid var(--line); /* Separates the footer from the main content. */
+               color:#64748b; /* Uses muted color for secondary footer text. */ font-size:.85rem; /* Keeps footer text compact. */ margin-top:2rem; /* Adds space above the footer boundary. */ }
+.site-footer p { margin:0; /* Removes default paragraph margins to keep footer height controlled. */ }
 
-/* ---------- Phones (600px wide or less) ---------- */
+/* ==========================================================================
+   Responsive Breakpoints (Phones <= 600px)
+   ========================================================================== */
 @media (max-width: 600px) {
   .nav { flex-direction:column; align-items:flex-start; }
-  .nav nav { display:flex; flex-wrap:wrap; gap:.4rem 1rem; }
+  .nav nav { justify-content:flex-start; }
   .nav nav a, .nav .who, .nav-logout { margin-left:0; }
   .container { padding:1rem .9rem; }
   .search { flex-direction:column; align-items:stretch; }
   .map { height:240px; }
   .weather-summary { grid-template-columns:1fr; }
-  .weather-summary .cityCardImage { min-height:200px; max-height:280px; }
-  .current-weather-info .tempDisplay { font-size:2.8rem; }
+  .weather-summary .cityCardImage { min-height:0; max-height:160px; height:160px; }
+  .current-weather-info .tempDisplay { font-size:2rem; }
+  .place-cards { grid-template-columns:minmax(0,1fr); gap:1rem; width:100%; }
   .hero-inner { padding-top:6.5rem; }
-  .ticket { flex-direction:column; -webkit-mask:none; mask:none; }
+  .ticket { flex-direction:column; }
+  .ticket::before { -webkit-mask:none; mask:none; }
   .ticket-field + .ticket-field { border-left:0; border-top:1px solid var(--line); }
-  .ticket-stub { width:auto; border-left:0; border-top:2px dashed var(--line); padding:1rem 1.4rem; }
+  .ticket-stub { width:auto; border-top:2px dashed var(--line); padding:1rem 1.4rem; }
+  .ticket-stub::before { display:none; }
   .ticket button { width:100%; }
 }
 
@@ -171,3 +208,469 @@ button:disabled, .btn:disabled { opacity:.55; cursor:not-allowed; }
 /* Fields with an error get a red border (the error text under them says what is wrong,
    so colour is not the only signal) */
 .auth input[aria-invalid="true"] { border-color:var(--err); }
+
+/* ---------- B13: admin pages ---------- */
+/* Accounts table: full width, no double borders between cells */
+.admin-table { width:100%; border-collapse:collapse; margin-top:1rem; }
+/* Every cell: padding inside, a thin line under each row, text lined up at the top-left */
+.admin-table th, .admin-table td { padding:.65rem .75rem; border-bottom:1px solid var(--line);
+                                   text-align:left; vertical-align:middle; }
+/* Header row: light background and navy bold text so it reads as the column titles */
+.admin-table thead th { background:var(--bg); color:var(--navy); font-weight:700; }
+/* Light highlight on the row under the mouse, so it is easy to follow a row across */
+.admin-table tbody tr:hover { background:#f7f9fb; }
+/* Long emails may break onto a second line instead of pushing the table off the screen */
+.admin-table td:first-child { overflow-wrap:anywhere; }
+/* The forms in the Action cell take no extra space; the button is a bit smaller than page buttons */
+.admin-table form { margin:0; }
+.admin-table button { padding:.4rem .75rem; font-size:.9rem; overflow-wrap:anywhere; }
+
+/* Status badge: a small rounded "pill". The word (Active / Inactive) carries the meaning;
+   the colour is only an extra hint */
+.status { display:inline-block; padding:.15rem .6rem; border-radius:999px; font-size:.85rem; font-weight:600; }
+.status-active { background:#e3f1ea; color:var(--cedar); }   /* green for active */
+.status-inactive { background:#eceff3; color:#5b6470; }      /* grey for inactive */
+
+/* Phones: tighter cells and smaller text so all 4 columns still fit */
+@media (max-width:600px) {
+  .admin-table th, .admin-table td { padding:.5rem .4rem; font-size:.9rem; }
+}
+
+/* Destinations admin: each destination is a white "card" with a soft border */
+.admin-card { background:#fff; border:1px solid var(--line); border-radius:12px; padding:1rem 1.2rem; }
+/* The Featured badge sits in the middle of the heading line, with a small gap after the country */
+.admin-card h2 { margin-top:0; }   /* no extra browser gap above the title inside the card */
+.admin-card h2 .status { vertical-align:middle; margin-left:.4rem; }
+/* The form is one column: label, field, label, field, button, with even gaps between them */
+.admin-form { display:flex; flex-direction:column; gap:.4rem; }
+.admin-form label { font-weight:600; margin-top:.5rem; }
+/* Textarea and select: same look as the login fields; font-family:inherit because the browser
+   would otherwise use its own default font for these two elements */
+.admin-form textarea, .admin-form select { font-family:inherit; font-size:1rem; padding:.55rem .7rem;
+       border:1px solid var(--line); border-radius:8px; }
+/* The description box is tall enough for a paragraph and can only be resized up/down,
+   so the user cannot drag it wider than the card */
+.admin-form textarea { min-height:7rem; resize:vertical; line-height:1.5; }
+/* The select only needs to be as wide as "Yes"/"No", not the whole card */
+.admin-form select { align-self:flex-start; min-width:8rem; }
+/* The Save button keeps its natural width and sits under the fields */
+.admin-form button { align-self:flex-start; margin-top:.8rem; }
+
+/* ---------- Browse destinations page (/destinations) ---------- */
+/* Featured: as many card columns as fit, each at least 200px wide */
+.featured-grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(200px, 1fr)); gap:1rem; }
+/* The whole card is one link: remove the blue underline, stack image + text in a column */
+.featured-card { display:flex; flex-direction:column; gap:.15rem; padding-bottom:.75rem; overflow:hidden;
+                 background:var(--bg); border:1px solid var(--line); border-radius:12px;
+                 color:var(--ink); text-decoration:none; transition:border-color .15s ease; }
+.featured-card:hover { border-color:#9fb3c8; }
+.featured-card:focus-visible { outline-offset:3px; }
+/* Image area: a blue-to-green gradient placeholder until the JS puts a photo in.
+   background-size:cover is ready in case the JS sets a background-image instead of an <img> */
+.featured-image { aspect-ratio:2 / 1; margin-bottom:.5rem; background:linear-gradient(135deg, var(--blue), var(--cedar));
+                  background-size:cover; background-position:center; }
+.featured-image img { width:100%; height:100%; object-fit:cover; display:block; }
+/* Text lines under the image: same side padding, no default gaps */
+.featured-card > h3, .featured-card > p { margin:0; padding:0 .85rem; }
+.featured-city { font-size:1rem; font-weight:700; color:var(--ink); }
+.featured-country { font-size:.85rem; color:#64748b; }
+.featured-desc { font-size:.9rem; line-height:1.45; margin-top:.35rem !important; }
+.featured-credit { font-size:.75rem; color:#64748b; }
+.featured-credit a { color:inherit; }
+
+/* Only one featured destination: one wide card, photo left and text right (from 700px) */
+@media (min-width:700px) {
+  .featured-grid:has(> .featured-card:only-child) { grid-template-columns:1fr; }
+  .featured-card:only-child { display:grid; grid-template-columns:minmax(0, 1.4fr) minmax(0, 1fr);
+                              grid-template-rows:repeat(4, min-content) 1fr;   /* text rows stay tight; the last row takes the extra photo height */
+                              column-gap:1.25rem; row-gap:.25rem; padding:0; }
+  .featured-card:only-child .featured-image { grid-column:1; grid-row:1 / span 5; aspect-ratio:16 / 9; margin:0; }
+  .featured-card:only-child > h3, .featured-card:only-child > p { grid-column:2; padding:0 1.25rem 0 0; }
+  .featured-card:only-child .featured-city { font-size:1.4rem; padding-top:1.25rem; }
+}   /* credit link (added by JS) stays grey, not blue */
+
+/* All countries: status line, then two panels (narrow countries | wide cities) */
+.browse-status { color:#475569; margin:.25rem 0 .75rem; }
+.browse-status:empty { margin:0; }   /* takes no space while there is nothing to say */
+.browse { display:grid; grid-template-columns:minmax(220px, 1fr) 2.4fr; gap:1rem; align-items:stretch; }   /* both panels same height */
+.browse-panel { background:#fff; border:1px solid var(--line); border-radius:12px; padding:1rem; display:flex; flex-direction:column; }
+.browse-panel h3 { margin:0 0 .75rem; color:var(--navy); }
+.browse-panel label { display:block; font-size:.9rem; color:#475569; margin-bottom:.35rem; }
+#country-filter { width:100%; padding:.55rem .7rem; border:1px solid var(--line); border-radius:8px;
+                  font-family:inherit; font-size:1rem; }
+#country-filter:focus { border-color:var(--navy); }
+
+/* Country list: plain rows; long lists scroll inside the panel instead of stretching the page */
+.country-list { list-style:none; padding:0; margin:.75rem 0 0; max-height:22rem; overflow-y:auto; }
+.country-list li { margin:0; }
+.country-list:empty { margin:0; }   /* no extra gap under the filter before the JS fills the list */
+.country-list button, .country-list a { display:block; width:100%; text-align:left; padding:.45rem .6rem;
+       background:none; border:0; border-radius:8px; color:var(--ink); font:inherit; cursor:pointer; text-decoration:none; }
+.country-list button:hover, .country-list a:hover { background:var(--bg); }
+/* Selected country: navy row with white text (JS adds class "selected" and aria-current) */
+.country-list .selected, .country-list [aria-current] { background:var(--navy); color:#fff; font-weight:600; border-radius:8px; }
+.country-list .selected button, .country-list .selected a { color:inherit; }
+
+/* City chips: pill-shaped links that wrap onto new lines */
+.city-list { list-style:none; padding:0; margin:0; display:flex; flex-wrap:wrap; gap:.5rem; }
+
+/* Before a country is picked: the hint sits in the middle of the empty panel */
+
+.city-list:has(> .hint:only-child) { flex:1; align-items:center; justify-content:center; text-align:center; min-height:8rem; }
+.city-list a { display:inline-block; padding:.4rem .9rem; border-radius:999px; background:var(--bg);
+               border:1px solid var(--line); color:var(--ink); text-decoration:none; }
+.city-list a:hover { border-color:var(--navy); color:var(--navy); }
+
+/* Show more: apricot button like the home page's Explore button */
+.show-more { margin-top:1rem; padding:.6rem 1.1rem; border:0; border-radius:8px; background:var(--apricot);
+             color:var(--navy); font:inherit; font-weight:700; cursor:pointer; }
+.show-more:hover { background:var(--apricot-dark); }
+.show-more[hidden] { display:none; }   /* our styles must not cancel the hidden attribute */
+
+/* Phones: panels stack, country list shorter */
+@media (max-width:600px) {
+  .browse { grid-template-columns:1fr; }
+  .country-list { max-height:14rem; }
+}
+
+.destination-field-heading {
+  display:flex;
+  align-items:baseline;
+  justify-content:space-between;
+  gap:.5rem;
+}
+
+.ticket .destination-undo {
+  width:auto;
+  padding:0 .15rem;
+  background:transparent;
+  color:var(--navy);
+  font-size:.75rem;
+  font-weight:600;
+  text-decoration:underline;
+}
+
+.ticket .destination-undo:hover { background:var(--bg); }
+.ticket .destination-undo[hidden],
+.destination-suggestions[hidden] { display:none; }
+
+.ticket-field input.is-corrected {
+  text-decoration:underline;
+  text-decoration-thickness:1px;
+  text-underline-offset:.22em;
+}
+
+.destination-input { position:relative; }
+.destination-input input { display:block; width:100%; }
+
+.destination-suggestions {
+  position:absolute;
+  inset:calc(100% + .4rem) 0 auto;
+  z-index:1;
+  list-style:none;
+  margin:0;
+  padding:.2rem;
+  max-height:14rem;
+  overflow-y:auto;
+  border:1px solid var(--line);
+  border-radius:8px;
+  background:#fff;
+  box-shadow:0 .4rem 1.2rem rgba(14,59,92,.18);
+}
+
+.destination-suggestions li {
+  padding:.5rem .6rem;
+  border-radius:5px;
+  cursor:pointer;
+  overflow-wrap:anywhere;
+}
+
+.destination-suggestions li:hover,
+.destination-suggestions li[aria-selected="true"] { background:var(--bg); }
+
+.destination-status {
+  position:absolute;
+  width:1px;
+  height:1px;
+  padding:0;
+  margin:-1px;
+  overflow:hidden;
+  clip-path:inset(50%);
+  white-space:nowrap;
+}
+
+/* ---------- Place details page (/place/<provider>/<id>) ---------- */
+.back-link { display:inline-block; margin-bottom:.75rem; color:var(--blue); font-weight:600; text-decoration:none; }
+.back-link:hover { text-decoration:underline; }
+
+/* Mobile first: one column. From 900px wide: main column (2 parts) + side column (1 part) */
+.place-layout { display:grid; grid-template-columns:minmax(0, 1fr); gap:1.5rem; }
+@media (min-width:900px) {
+  .place-layout { grid-template-columns:minmax(0, 2fr) minmax(0, 1fr); align-items:start; }
+}
+
+/* Header: name, type, badges */
+.place-name { margin:0 0 .25rem; }
+.place-type { margin:0 0 .6rem; color:#64748b; }
+.place-badges { list-style:none; padding:0; margin:0 0 1rem; display:flex; flex-wrap:wrap; gap:.5rem; }
+.badge { display:inline-block; padding:.2rem .7rem; border-radius:999px; font-size:.85rem; font-weight:600;
+         background:#fdf0e2; color:var(--navy); border:1px solid #f6d3ad; }   /* pale apricot tint, navy text */
+.badge + .badge { background:#e8f0f8; border-color:#cfdcea; }              /* second badge in the pale blue tint */
+
+/* Photo: a 16:9 box; the picture (or the grey placeholder) fills it */
+.place-figure { margin:0 0 1.25rem; }
+.place-photo { aspect-ratio:16 / 9; border-radius:12px; overflow:hidden; background:#e9ecef; }
+.place-photo img, .place-photo-img { width:100%; height:100%; object-fit:cover; display:block; }
+.place-photo-placeholder { width:100%; height:100%; display:flex; align-items:center; justify-content:center;
+                           background:#e9ecef; color:#6c757d; }
+.photo-credit { margin-top:.35rem; font-size:.8rem; color:#64748b; }
+.photo-credit a { color:inherit; }
+
+/* Details: label / value rows, label in bold */
+.place-facts dl { display:grid; grid-template-columns:max-content minmax(0, 1fr); gap:.45rem 1.25rem; margin:0; }
+.place-facts dt { font-weight:700; color:var(--navy); }
+.place-facts dd { margin:0; overflow-wrap:anywhere; }
+.place-facts a { color:var(--blue); }
+.place-description p { line-height:1.6; margin:0; }
+
+/* Right column: space between its blocks; first block has no extra gap on top */
+.container .place-side > * { margin-top:0; }          /* beats ".container section { margin-top }" */
+.container .place-side > * + * { margin-top:1.25rem; }
+.place-side h2 { margin-top:0; }
+
+/* Hotel booking card: same border and radius as .card, fields stacked */
+.booking-card { background:#fff; border:1px solid var(--line); border-radius:10px; padding:1rem 1.1rem; }
+.stay-form { display:flex; flex-direction:column; gap:.3rem; }
+.stay-form label { font-weight:600; margin-top:.4rem; }
+.stay-form input { padding:.5rem .65rem; border:1px solid var(--line); border-radius:8px; font:inherit; font-size:1rem; }
+.stay-form input:focus { border-color:var(--navy); }
+.stay-form button { align-self:flex-start; margin-top:.75rem; }
+.stay-form-message { color:var(--err); margin:.4rem 0 0; }
+.stay-form-message:empty { margin:0; }
+
+/* Price result: the amount large and bold, the other lines muted */
+.price-result { margin-top:1rem; padding-top:.85rem; border-top:1px solid var(--line); }
+.price-result p { margin:0 0 .2rem; color:#64748b; }
+.price-result .price-amount { font-size:1.6rem; font-weight:800; color:var(--navy); }
+.price-note { margin:.6rem 0 0; font-size:.8rem; color:#64748b; }
+
+/* Save box and data source */
+.save-box p { margin:0 0 .5rem; }
+.save-box a { color:var(--blue); font-weight:600; }
+.save-box form { margin:0; }
+.place-source { font-size:.85rem; color:#64748b; }
+
+/* Favorites: "View details" link inside each card, same side padding as the card text, natural width */
+.favorites-cards .card > .btn { margin:0 .6rem .5rem; align-self:flex-start; }
+
+/* ===== Trip advisor (B18) and itineraries (B19) ===== */
+
+/* Page title row: heading on the left, main action on the right when there is room */
+.page-intro { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:.5rem 1rem; margin-bottom:1rem; }
+.page-intro h1 { margin:0; }
+.page-intro .hint { flex-basis:100%; margin:0; }
+
+/* Messages: a general notice and a list of field errors */
+.notice { background:#fdf0e2; border:1px solid #f6d3ad; border-radius:8px; padding:.6rem .9rem; color:var(--navy); }
+.form-errors { background:#fdecea; border:1px solid #f5c6c0; border-radius:8px; padding:.6rem .9rem .6rem 2rem; color:var(--err); }
+.form-errors li + li { margin-top:.25rem; }
+
+/* Panel: a white box with the same border and radius as the booking card */
+.panel { background:#fff; border:1px solid var(--line); border-radius:10px; padding:1rem 1.1rem; }
+.container .panel h2 { margin-top:0; }
+
+/* Form fields stacked; .field-row puts several fields side by side when there is room */
+.plan-form { display:flex; flex-direction:column; gap:.9rem; }
+.field { display:flex; flex-direction:column; gap:.3rem; min-width:0; }
+.field-row > .field { flex:1 1 12rem; }          /* widths only matter inside a row */
+.field-row > .field-short { flex:0 1 8rem; }
+.plan-form > .field-short { max-width:8rem; }   /* Days on its own line stays narrow */
+
+.itinerary-layout .plan-form > .field,
+.itinerary-layout .plan-form > .field-row { max-width:40rem; }   /* title and notes not stretched across the page */
+.field-row { display:flex; flex-wrap:wrap; gap:.9rem; }
+.field label, .stop-order-row label { font-weight:600; }
+.plan-form input, .plan-form textarea { padding:.5rem .65rem; border:1px solid var(--line); border-radius:8px; font:inherit; font-size:1rem; }
+.plan-form textarea { resize:vertical; }
+.plan-form input:focus, .plan-form textarea:focus { border-color:var(--navy); }
+.plan-form button, .save-draft button { align-self:flex-start; }
+
+/* Interests: each checkbox inside a pill; the pill turns navy when checked */
+.interest-options { border:0; padding:0; margin:0; display:flex; flex-wrap:wrap; gap:.5rem; }
+.interest-options legend { font-weight:600; margin-bottom:.4rem; padding:0; }
+.interest { display:inline-flex; align-items:center; gap:.4rem; padding:.35rem .85rem; border:1px solid var(--line);
+            border-radius:999px; background:var(--bg); cursor:pointer; }
+.interest:has(input:checked) { background:var(--navy); border-color:var(--navy); color:#fff; }
+.interest:has(input:focus-visible) { outline:3px solid var(--blue); outline-offset:2px; }
+.alt-action { margin:.9rem 0 0; color:#64748b; }
+.alt-action a { color:var(--blue); font-weight:600; }
+
+/* Preview and saved plans: one card per day, cards side by side when there is room */
+.day-plans { display:grid; grid-template-columns:repeat(auto-fill, minmax(min(100%, 230px), 1fr)); gap:1rem; margin:1rem 0; }
+.day-card { background:#fff; border:1px solid var(--line); border-radius:10px; padding:.9rem 1rem; }
+.day-card h3 { margin:0 0 .5rem; color:var(--navy); }
+.stop-list { margin:0; padding-left:1.3rem; }
+.stop-list li + li { margin-top:.45rem; }
+.stop-list a { color:var(--blue); overflow-wrap:anywhere; }
+.stop-category { display:block; font-size:.85rem; color:#64748b; }
+.stop-name { font-weight:600; margin-right:.5rem; }
+.save-draft { display:flex; flex-wrap:wrap; align-items:center; gap:.5rem 1rem; }
+
+/* Itinerary page: one column - stops, then the edit form, then finalize / delete side by side */
+.itinerary-header h1 { margin:0 0 .25rem; }
+.itinerary-meta { margin:0 0 .5rem; color:#475569; }
+.itinerary-dates { display:block; font-size:.9rem; color:#64748b; }
+.itinerary-layout { display:flex; flex-direction:column; gap:1.5rem; margin-top:1rem; }
+.container .itinerary-layout section { margin-top:0; }   /* the gap above does the spacing */
+.itinerary-stops .day-plans { margin:0; }
+.itinerary-map[hidden] { display:none; }
+/* B17 route map: Leaflet needs a real height, same frame as the other maps */
+.itinerary-map { height:340px; margin-bottom:1rem; border:1px solid var(--line); border-radius:12px; box-shadow:var(--shadow); }
+
+/* Day switcher: pill buttons, the selected day in navy (aria-pressed is set by itinerary.js) */
+.day-switcher { display:flex; flex-wrap:wrap; gap:.5rem; margin:0 0 1rem; }
+.day-switcher[hidden] { display:none; }
+.day-btn { background:#fff; color:var(--navy); border:1px solid var(--line); border-radius:999px;
+           padding:.4rem 1rem; font:inherit; font-weight:600; cursor:pointer; }
+.day-btn:hover { border-color:var(--navy); }
+.day-btn.active, .day-btn[aria-pressed="true"] { background:var(--navy); border-color:var(--navy); color:#fff; }
+.day-btn:focus-visible { outline:3px solid var(--blue); outline-offset:2px; }
+
+/* Up / down controls under each stop in the order editor */
+.stop-move { grid-column:1 / -1; display:flex; gap:.4rem; }
+.stop-move button { background:#fff; color:var(--navy); border:1px solid var(--line); border-radius:8px;
+                    padding:.2rem .7rem; font-size:1rem; line-height:1.2; cursor:pointer; }
+.stop-move button:hover { border-color:var(--navy); }
+.itinerary-actions { display:grid; grid-template-columns:repeat(auto-fill, minmax(min(100%, 280px), 1fr)); gap:1rem; align-items:start; }
+
+/* Status: a pill, apricot for draft and green for finalized */
+.status-label { display:inline-block; margin:0; padding:.2rem .75rem; border-radius:999px; font-size:.85rem; font-weight:700; }
+.status-draft { background:#fdf0e2; color:var(--navy); border:1px solid #f6d3ad; }
+.status-finalized { background:#e6f4ea; color:#1e6b34; border:1px solid #b7dfc3; }
+
+/* Stop order: one row per stop with small number inputs */
+.stop-order { border:1px solid var(--line); border-radius:8px; padding:.6rem .8rem; margin:0;
+              display:grid; grid-template-columns:repeat(auto-fill, minmax(min(100%, 250px), 1fr)); gap:.6rem; }
+.stop-order legend { font-weight:600; padding:0 .3rem; }
+/* Each stop: name on top, then "Day [ ] Position [ ]" on one line */
+.stop-order-row { display:grid; grid-template-columns:max-content minmax(0, 4.5rem) max-content minmax(0, 4.5rem);
+                  align-items:center; gap:.4rem .6rem; padding:.6rem .7rem;
+                  background:var(--bg); border-radius:8px; }
+.stop-ref { grid-column:1 / -1; font-weight:600; }
+.stop-order-row input[type=number] { width:100%; }
+
+/* Delete: red edge so the destructive action stands apart */
+.danger-zone { border-color:#f5c6c0; }
+.delete-form { display:flex; flex-direction:column; align-items:flex-start; gap:.75rem; }
+.confirm { display:flex; align-items:flex-start; gap:.5rem; }
+.confirm input { margin-top:.25rem; }
+
+/* My trips list */
+.trip-list { list-style:none; padding:0; margin:0; display:grid; grid-template-columns:repeat(auto-fill, minmax(min(100%, 240px), 1fr)); gap:1rem; }
+.trip-card { background:#fff; border:1px solid var(--line); border-radius:10px; padding:1rem 1.1rem; display:flex; flex-direction:column; align-items:flex-start; gap:.35rem; }
+.trip-card h2 { margin:0; font-size:1.15rem; }
+.trip-card h2 a { color:var(--navy); text-decoration:none; }
+.trip-card h2 a:hover { text-decoration:underline; }
+.trip-card p { margin:0; }
+
+/* ===== Site-wide look: tinted pages, white cards, apricot accent (carries the home page identity) ===== */
+:root { --page:#f3f6f9; --shadow:0 1px 2px rgba(14,59,92,.05), 0 6px 18px rgba(14,59,92,.06); }
+
+/* 1. Inner pages get a light blue-grey background so white cards stand out (the home hero keeps its own look) */
+body:not(.home) { background:var(--page); }
+body:not(.home) main { padding-bottom:2rem; }
+
+/* 2. Page titles: a short apricot bar under each h1, like a ticket stub mark */
+body:not(.home) .container h1 { margin-bottom:.9rem; }
+body:not(.home) .container h1::after { content:""; display:block; width:3rem; height:4px; margin-top:.45rem;
+                                       border-radius:2px; background:var(--apricot); }
+.page-intro h1::after { margin-bottom:.1rem; }
+
+/* 3. One card family: white, same border, same radius, same soft shadow */
+.card, .panel, .booking-card, .day-card, .trip-card, .browse-panel, .admin-card,
+.featured-card, .place-card, .daily-forecast-card { background:#fff; border:1px solid var(--line);
+                                                   border-radius:12px; box-shadow:var(--shadow); }
+.card { overflow:hidden; }
+.featured-card:hover, .trip-card:hover, .card:hover { border-color:#b9cad9; }
+.featured-card:only-child { background:#fff; }
+
+/* Map and photo boxes get the same rounded, shadowed frame */
+.map, .place-photo { border-radius:12px; box-shadow:var(--shadow); }
+
+/* Admin tables sit on a white card; "separate" lets the rounded corners show */
+.admin-table { border-collapse:separate; border-spacing:0; background:#fff; border:1px solid var(--line);
+               border-radius:12px; overflow:hidden; box-shadow:var(--shadow); }
+.admin-table tbody tr:last-child td { border-bottom:0; }
+
+/* Flash messages: white card with an apricot edge instead of a plain blue box */
+body:not(.home) .flash { background:#fff; border:1px solid var(--line); border-left:4px solid var(--apricot);
+                         box-shadow:var(--shadow); }
+
+/* 4. Section headings on inner pages get the same small marker the results page uses */
+body:not(.home) .container section > h2:first-child { display:flex; align-items:center; gap:.6rem; }
+body:not(.home) .container section > h2:first-child::before { content:""; width:5px; height:1.1em;
+                                                             border-radius:4px; background:var(--apricot); }
+body:not(.home) .container .panel > h2:first-child::before,
+body:not(.home) .container .booking-card > h2:first-child::before,
+body:not(.home) .container .admin-card > h2:first-child::before { display:none; }   /* no marker inside cards: the card is enough */
+
+/* 5. Log in / sign up: the whole page content becomes one centred card */
+.auth-page main { display:flex; align-items:flex-start; justify-content:center; padding:3rem 1rem; }
+.auth-page .container { width:100%; max-width:430px; margin:0; padding:2rem 2rem 1.5rem; background:#fff;
+                        border:1px solid var(--line); border-radius:16px; box-shadow:var(--shadow);
+                        border-top:5px solid var(--apricot); }
+.auth-page .auth { max-width:none; }
+.auth-page .auth button { width:100%; }
+.auth-page .container > p:last-child { margin-bottom:0; color:#64748b; }
+body.auth-page .container h1::after { display:none; }   /* the card's apricot top edge is the accent here */
+.auth-page .container > p a, .auth-page .container > p a:visited { color:var(--blue); font-weight:600; }
+@media (max-width:600px) {
+  .auth-page main { padding:1.25rem .75rem; }
+  .auth-page .container { padding:1.5rem 1.25rem; }
+}
+/* ---------- Favorites Page Overhaul ---------- */
+.favorite-card {
+    display: flex;
+    flex-direction: column;
+    background: #fff;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    box-shadow: var(--shadow);
+    transition: border-color .15s ease;
+}
+
+.favorite-card:hover {
+    border-color: #b9cad9;
+}
+
+.favorite-content {
+    padding: 1.25rem;
+    display: flex;
+    flex-direction: column;
+    flex-grow: 1;
+}
+
+.favorite-content h3 {
+    margin-top: 0;
+    margin-bottom: 0.25rem;
+    font-size: 1.15rem;
+    color: var(--navy);
+}
+
+.favorite-type {
+    color: #64748b;
+    font-size: 0.85rem;
+    margin-bottom: 1.25rem;
+    flex-grow: 1;
+}
+
+.favorite-actions {
+    display: flex;
+    gap: 10px;
+    align-items: center;
+    margin-top: auto;
+}
+
+.favorite-actions form {
+    margin: 0;
+}

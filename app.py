@@ -1,18 +1,11 @@
 """
 Brom el ARD -- a Flask web app.
-
-Content comes from an external API (see api_client.py). The only data stored
-is user accounts and their favorites (see models.py). Authentication is
-email + password with Flask sessions.
-
-Flask CLI commands load .env through python-dotenv. See README.md for the
-commands that select SQLite for local development.
 """
 import json
 import logging
 import os
 from datetime import timedelta
-from functools import wraps
+from functools import lru_cache, wraps
 from ipaddress import ip_address
 from uuid import uuid4
 
@@ -24,15 +17,18 @@ from flask import (
     flash,
     g,
     jsonify,
+    make_response,
     redirect,
     render_template,
     request,
     session,
     url_for,
 )
+from flask.helpers import get_load_dotenv
 from flask_limiter import Limiter
 from flask_limiter.util import get_remote_address
 from flask_wtf.csrf import CSRFProtect
+from itsdangerous import BadData, URLSafeTimedSerializer
 from sqlalchemy import event, make_url
 from sqlalchemy.dialects.postgresql import insert as postgresql_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
@@ -40,9 +36,24 @@ from sqlalchemy.exc import ArgumentError, IntegrityError, SQLAlchemyError
 from werkzeug.exceptions import HTTPException
 from werkzeug.security import check_password_hash, generate_password_hash
 
+from dotenv import load_dotenv
+
+if get_load_dotenv():
+    load_dotenv()
+
 import api_client
-from models import AuditLog, Destination, Favorite, User, db
-from validators import validate_login, validate_signup
+from models import AuditLog, Destination, Favorite, Itinerary, ItineraryStop, User, db, upgrade_place_providers
+from validators import (
+    ADVISOR_INTERESTS,
+    ADVISOR_MAX_DAYS,
+    validate_advisor_request,
+    validate_advisor_suggestion,
+    validate_destination_request,
+    validate_itinerary_edit,
+    validate_itinerary_stop_order,
+    validate_login,
+    validate_signup,
+)
 
 app = Flask(__name__)
 LOCAL_SECRET_KEY = "dev-only-fallback-secret-key"
@@ -56,13 +67,19 @@ app.config.update(
     SESSION_REFRESH_EACH_REQUEST=False,
 )
 
-app.config["ALLOWED_PROVIDERS"] = frozenset(
+PLACE_DETAIL_PROVIDERS = frozenset({api_client.GEOAPIFY, api_client.NUITEE})
+
+configured_favorite_providers = frozenset(
     provider.strip().lower()
-    for provider in os.environ.get("ALLOWED_PROVIDERS", "overpass").split(",")
+    for provider in os.environ.get("ALLOWED_PROVIDERS", api_client.GEOAPIFY).split(",")
     if provider.strip()
 )
+# Older deployments enabled favorites with Overpass as their only provider.
+if configured_favorite_providers == {"overpass"}:
+    configured_favorite_providers = frozenset({api_client.GEOAPIFY})
+app.config["ALLOWED_PROVIDERS"] = configured_favorite_providers & {api_client.GEOAPIFY}
 
-# Only these public settings are passed to the destination page.
+# Only these public settings are passed to the js pages.
 app.config.update(
     GEOAPIFY_API_KEY=os.environ.get("GEOAPIFY_API_KEY", ""),
     GEOAPIFY_TILE_URL=os.environ.get(
@@ -76,6 +93,17 @@ app.config.update(
     ),
     WIKIMEDIA_API_URL=os.environ.get(
         "WIKIMEDIA_API_URL", "https://en.wikipedia.org/w/api.php"
+    ),
+    COUNTRIESNOW_API_URL=os.environ.get(
+        "COUNTRIESNOW_API_URL", "https://countriesnow.space/api/v0.1/countries"
+    ),
+    UNSPLASH_API_URL=os.environ.get(
+        "UNSPLASH_API_URL", "https://api.unsplash.com/search/photos"
+    ),
+    UNSPLASH_ACCESS_KEY=os.environ.get("UNSPLASH_ACCESS_KEY", ""),
+    NUITEE_API_KEY=os.environ.get("NUITEE_API_KEY", ""),
+    NUITEE_API_URL=os.environ.get(
+        "NUITEE_API_URL", "https://api.liteapi.travel/v3.0"
     ),
 )
 
@@ -202,6 +230,13 @@ def init_db():
     """Create the proposal's database tables."""
     db.create_all()
     print("Database initialized.")
+
+
+@app.cli.command("upgrade-place-providers")
+def upgrade_place_providers_command():
+    """Allow Geoapify references in an existing database."""
+    upgrade_place_providers()
+    click.echo("Place provider constraints are up to date.")
 
 
 @app.cli.command("create-admin")
@@ -406,6 +441,422 @@ def admin_destination_update(destination_id):
     return redirect(url_for("admin_destinations"))
 
 
+ADVISOR_PREVIEW_SALT = "advisor-preview-v1"
+ADVISOR_PREVIEW_MAX_AGE = 15 * 60
+
+
+def render_advisor(
+    data, *, errors=None, message=None, destination=None, preview=None,
+    preview_token=None, manual=False, status=200,
+):
+    draft_action = (
+        url_for("itinerary_create")
+        if "itinerary_create" in app.view_functions
+        else None
+    )
+    response = make_response(render_template(
+        "advisor.html",
+        data=data,
+        errors=errors or {},
+        message=message,
+        destination=destination,
+        preview=preview,
+        preview_token=preview_token,
+        manual=manual,
+        draft_action=draft_action,
+        interests=ADVISOR_INTERESTS,
+        max_days=ADVISOR_MAX_DAYS,
+    ), status)
+    response.headers["Cache-Control"] = "private, no-store"
+    return response
+
+
+@app.route("/advisor", methods=["GET", "POST"])
+@login_required
+def advisor():
+    if request.method == "GET":
+        return render_advisor({
+            "city": request.args.get("city", "")[:120],
+            "country_code": request.args.get("country_code", "")[:2],
+            "region": request.args.get("region", "")[:120],
+            "day_count": "1",
+            "interests": (),
+        }, manual=request.args.get("manual") == "1")
+
+    errors, data = validate_advisor_request(request.form)
+    if errors:
+        return render_advisor(data, errors=errors, status=400)
+
+    user_id = get_current_user().id
+    day_count = int(data["day_count"])
+    with advisor_rate_limit(user_id):
+        try:
+            destination = api_client.resolve_destination(
+                data["city"], data["country_code"], data["region"],
+            )
+            places = api_client.search_places(
+                destination["latitude"], destination["longitude"], interests=data["interests"],
+            )
+            if len(places) < day_count:
+                return render_advisor(
+                    data, message="There aren’t enough nearby places for that many days.",
+                )
+
+            candidates = {f"p{index}": place for index, place in enumerate(places, 1)}
+            suggestion = api_client.generate_advisor_suggestion(
+                destination, day_count, data["interests"], candidates,
+            )
+        except api_client.DestinationNotFound:
+            return render_advisor(
+                data, errors={"city": "No matching city was found in that country."},
+                status=400,
+            )
+        except api_client.DestinationAmbiguous:
+            return render_advisor(
+                data, errors={"region": "More than one city matched. Enter a region."},
+                status=400,
+            )
+        except (api_client.AdvisorProviderUnavailable, requests.RequestException):
+            return render_advisor(
+                data, message="Suggestions are temporarily unavailable. Try again or plan manually.",
+                status=503,
+            )
+        except api_client.InvalidAdvisorOutput:
+            return render_advisor(
+                data, message="The advisor returned an incomplete suggestion. Try again or plan manually.",
+                status=502,
+            )
+
+    try:
+        preview = validate_advisor_suggestion(suggestion, day_count, candidates)
+    except ValueError:
+        return render_advisor(
+            data, message="The advisor returned an invalid suggestion. Try again or plan manually.",
+            status=502,
+        )
+
+    stops = [
+        {key: stop[key] for key in ("provider", "place_id", "day", "position")}
+        for day in preview
+        for stop in day["stops"]
+    ]
+    token = URLSafeTimedSerializer(app.secret_key, salt=ADVISOR_PREVIEW_SALT).dumps({
+        "user_id": user_id,
+        "destination": destination,
+        "stops": stops,
+    })
+    return render_advisor(
+        data, destination=destination, preview=preview, preview_token=token,
+    )
+
+
+def load_advisor_preview(token, user_id):
+    if not token:
+        abort(400)
+
+    serializer = URLSafeTimedSerializer(
+        app.secret_key, salt=ADVISOR_PREVIEW_SALT
+    )
+    try:
+        preview = serializer.loads(token, max_age=ADVISOR_PREVIEW_MAX_AGE)
+    except BadData:
+        abort(400)
+
+    if not isinstance(preview, dict):
+        abort(400)
+
+    preview_owner = preview.get("user_id")
+    if type(preview_owner) is not int:
+        abort(400)
+    if preview_owner != user_id:
+        abort(403)
+
+    destination = preview.get("destination")
+    stops = preview.get("stops")
+    if not isinstance(destination, dict) or not destination:
+        abort(400)
+    if not isinstance(stops, list) or not stops:
+        abort(400)
+
+    return preview
+
+
+def save_itinerary_draft(user_id, destination, stops):
+    insert = {
+        "postgresql": postgresql_insert,
+        "sqlite": sqlite_insert,
+    }[db.engine.dialect.name]
+    destination_statement = insert(Destination.__table__).values(
+        geoapify_place_id=destination["geoapify_place_id"],
+        country_code=destination["country_code"],
+        country=destination["country"],
+        city=destination["city"],
+        latitude=destination["latitude"],
+        longitude=destination["longitude"],
+        region=destination.get("region"),
+        timezone=destination.get("timezone"),
+        created_by=user_id,
+    ).on_conflict_do_nothing(index_elements=["geoapify_place_id"])
+
+    try:
+        db.session.execute(destination_statement)
+        saved_destination = db.session.execute(
+            db.select(Destination).filter_by(geoapify_place_id=destination["geoapify_place_id"])
+        ).scalar_one()
+        itinerary = Itinerary(
+            user_id=user_id,
+            destination_id=saved_destination.id,
+            title=saved_destination.city,
+            status="draft",
+        )
+        db.session.add(itinerary)
+        db.session.flush()
+        itinerary_id = itinerary.id
+        db.session.add_all([
+            ItineraryStop(
+                itinerary_id=itinerary_id,
+                provider=stop["provider"],
+                place_id=stop["place_id"],
+                day=stop["day"],
+                position=stop["position"],
+            )
+            for stop in stops
+        ])
+        db.session.commit()
+    except SQLAlchemyError:
+        db.session.rollback()
+        raise
+
+    return itinerary_id
+
+
+@app.route("/itineraries", methods=["GET"])
+@login_required
+def itinerary_list():
+    # Only the signed-in user's plans, newest first, each with its destination.
+    trips = db.session.execute(
+        db.select(Itinerary, Destination)
+        .join(Destination, Itinerary.destination_id == Destination.id)
+        .where(Itinerary.user_id == get_current_user().id)
+        .order_by(Itinerary.id.desc())
+    ).all()
+    return render_template("itineraries.html", trips=trips), 200, {
+        "Cache-Control": "private, no-store",
+    }
+
+
+@app.route("/itineraries", methods=["POST"])
+@login_required
+def itinerary_create():
+    user_id = get_current_user().id
+    intent = request.form.get("intent")
+
+    if intent == "advisor":
+        preview = load_advisor_preview(request.form.get("preview_token"), user_id)
+        destination = preview["destination"]
+        stops = preview["stops"]
+    elif intent == "manual":
+        errors, data = validate_destination_request(request.form)
+        if errors:
+            return render_advisor(data, errors=errors, manual=True, status=400)
+        try:
+            destination = api_client.resolve_destination(
+                data["city"], data["country_code"], data["region"],
+            )
+        except api_client.DestinationNotFound:
+            return render_advisor(
+                data, errors={"city": "No matching city was found in that country."},
+                manual=True, status=400,
+            )
+        except api_client.DestinationAmbiguous:
+            return render_advisor(
+                data, errors={"region": "More than one city matched. Enter a region."},
+                manual=True, status=400,
+            )
+        except api_client.AdvisorProviderUnavailable:
+            return render_advisor(
+                data, message="Destination lookup is temporarily unavailable. Try again.",
+                manual=True, status=503,
+            )
+        stops = []
+    else:
+        abort(400)
+
+    itinerary_id = save_itinerary_draft(user_id, destination, stops)
+    return redirect(url_for("itinerary_detail", itinerary_id=itinerary_id), code=303)
+
+
+def itinerary_stops(itinerary_id):
+    return db.session.scalars(
+        db.select(ItineraryStop).filter_by(itinerary_id=itinerary_id)
+        .order_by(ItineraryStop.day, ItineraryStop.position)
+    ).all()
+
+
+def render_itinerary_detail(itinerary, *, errors=None, status=200):
+    stops = itinerary_stops(itinerary.id)
+    
+    # 1. Resolve coordinates for each stop
+    resolved_stops = []
+    for stop in stops:
+        coords = api_client.get_place_coordinates(stop.provider, stop.place_id)
+        if coords:
+            resolved_stops.append({
+                "stop_id": stop.id,
+                "day": stop.day,
+                "position": stop.position,
+                "lat": coords["lat"],
+                "lon": coords["lon"],
+                "name": coords["name"] 
+            })
+
+    # 2. Request routes for each day (only if there are 2+ stops)
+    routes = {}
+    days = {stop.day for stop in stops}
+    for day in days:
+        # Ensure they are sorted by position before routing
+        day_coords = [
+            s for s in sorted(resolved_stops, key=lambda x: x["position"]) 
+            if s["day"] == day
+        ]
+        if len(day_coords) >= 2:
+            route_data = api_client.get_walking_route(day_coords)
+            if route_data:
+                routes[day] = route_data
+
+    return render_template(
+        "itinerary.html",
+        itinerary=itinerary,
+        destination=db.session.get(Destination, itinerary.destination_id),
+        stops=stops,
+        resolved_stops=resolved_stops,
+        stop_names={s["stop_id"]: s["name"] for s in resolved_stops if s.get("name")},
+        routes=routes,
+        errors=errors or {},
+        # Public browser settings only (map tiles); itinerary.js imports config.js, which reads them.
+        public_api_config={
+            "geoapifyKey": app.config["GEOAPIFY_API_KEY"],
+            "geoapifyTileUrl": app.config["GEOAPIFY_TILE_URL"],
+        },
+    ), status, {"Cache-Control": "private, no-store"}
+
+
+@app.route("/itineraries/<int:itinerary_id>", methods=["GET", "POST"])
+@login_required
+def itinerary_detail(itinerary_id):
+    itinerary = owned_or_404(Itinerary, itinerary_id)
+    if request.method == "GET":
+        return render_itinerary_detail(itinerary)
+
+    if itinerary.status != "draft":
+        abort(409)
+
+    errors, fields = validate_itinerary_edit(request.form)
+    if errors:
+        return render_itinerary_detail(itinerary, errors=errors, status=400)
+
+    day_limit = 2**31 - 1
+    if fields["start_date"] is not None:
+        day_limit = (fields["end_date"] - fields["start_date"]).days + 1
+
+    try:
+        updated = db.session.execute(
+            db.update(Itinerary)
+            .where(
+                Itinerary.id == itinerary_id,
+                Itinerary.user_id == get_current_user().id,
+                Itinerary.status == "draft",
+            )
+            .values(**fields),
+            execution_options={"synchronize_session": False},
+        )
+        if updated.rowcount != 1:
+            db.session.rollback()
+            abort(409)
+
+        stops = itinerary_stops(itinerary_id)
+        try:
+            order = validate_itinerary_stop_order(
+                request.form, {str(stop.id) for stop in stops}, day_limit,
+            )
+        except ValueError as error:
+            db.session.rollback()
+            return render_itinerary_detail(
+                itinerary, errors={"stops": str(error)}, status=400,
+            )
+
+        if any(order[str(stop.id)] != (stop.day, stop.position) for stop in stops):
+            # Free both the old and requested slots before moving any stops into place.
+            occupied_days = {stop.day for stop in stops}
+            occupied_days.update(day for day, _ in order.values())
+            temporary_day = next(
+                day for day in range(1, len(occupied_days) + 2)
+                if day not in occupied_days
+            )
+
+            for position, stop in enumerate(stops, start=1):
+                stop.day = temporary_day
+                stop.position = position
+            db.session.flush()
+
+            for stop in stops:
+                stop.day, stop.position = order[str(stop.id)]
+
+        db.session.commit()
+    except SQLAlchemyError:
+        db.session.rollback()
+        raise
+
+    return redirect(url_for("itinerary_detail", itinerary_id=itinerary_id), code=303)
+
+
+@app.route("/itineraries/<int:itinerary_id>/actions", methods=["POST"])
+@login_required
+def itinerary_action(itinerary_id):
+    itinerary = owned_or_404(Itinerary, itinerary_id)
+    action = request.form.get("action")
+    owned_plan = (
+        Itinerary.id == itinerary.id,
+        Itinerary.user_id == get_current_user().id,
+    )
+
+    if action == "finalize":
+        statement = (
+            db.update(Itinerary)
+            .where(*owned_plan, Itinerary.status == "draft")
+            .values(status="finalized")
+        )
+    elif action == "delete":
+        if request.form.get("confirm_delete") != "yes":
+            return render_itinerary_detail(
+                itinerary,
+                errors={"delete": "Confirm that you want to delete this itinerary."},
+                status=400,
+            )
+        statement = db.delete(Itinerary).where(*owned_plan)
+    else:
+        abort(400)
+
+    try:
+        result = db.session.execute(
+            statement, execution_options={"synchronize_session": False},
+        )
+        if result.rowcount != 1:
+            db.session.rollback()
+            abort(409 if action == "finalize" else 404)
+        db.session.commit()
+    except SQLAlchemyError:
+        db.session.rollback()
+        raise
+
+    if action == "finalize":
+        flash("Itinerary finalized.")
+        return redirect(url_for("itinerary_detail", itinerary_id=itinerary_id), code=303)
+
+    flash("Itinerary deleted.")
+    return redirect(url_for("itinerary_list"), code=303)
+
+
 # ---------- content (from your API) --------------------------------
 @app.route("/", methods=["GET"])
 def home():
@@ -432,6 +883,48 @@ def search():
         "results.html", city=city, country=country, public_api_config=public_api_config
     )
 
+@app.route("/destinations", methods=["GET"])
+def destinations_page():
+    featured_destinations = db.session.scalars(
+        db.select(Destination)
+        .where(Destination.is_featured.is_(True))
+        .order_by(Destination.country, Destination.city, Destination.id)
+    ).all()
+    public_api_config = {
+        "countriesNowUrl": app.config["COUNTRIESNOW_API_URL"],
+        "unsplashUrl": app.config["UNSPLASH_API_URL"],
+        "unsplashKey": app.config["UNSPLASH_ACCESS_KEY"],
+        "wikimediaUrl": app.config["WIKIMEDIA_API_URL"],
+    }
+    return render_template(
+        "destinations.html", featured_destinations=featured_destinations, public_api_config=public_api_config,
+    )
+
+
+@app.route("/api/destination-suggestions", methods=["GET"])
+def destination_suggestions_api():
+    field = request.args.get("field", "")
+    query = request.args.get("q", "").strip()
+    country = request.args.get("country", "").strip()
+
+    if field not in {"country", "city"} or len(query) > 120 or len(country) > 120:
+        abort(400)
+
+    try:
+        suggestions, correction = api_client.destination_suggestions(
+            field, query, country
+        )
+    except api_client.DestinationCatalogUnavailable:
+        response = jsonify(
+            suggestions=[], correction=None, error="Suggestions are unavailable."
+        )
+        response.status_code = 503
+    else:
+        response = jsonify(suggestions=suggestions, correction=correction)
+
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
 
 @app.route("/api/places")
 def places_api():
@@ -447,33 +940,120 @@ def places_api():
     try:
         places = api_client.search_places(latitude, longitude)
     except requests.RequestException:
-        app.logger.warning("Nearby places request failed")
-        return jsonify({"error": "Nearby places are temporarily unavailable."}), 502
+        app.logger.exception("Nearby places request failed")
+        return jsonify({
+            "error": "Nearby places are temporarily unavailable."
+        }), 502
 
-    return jsonify({"places": places})
+    return jsonify(places=[
+        {**place, "detail_url": url_for("place_page", provider=place["provider"], place_id=place["id"])}
+        for place in places
+    ])
 
+# Cache results so repeated searches for the same city don't use up the Unsplash quota.
+@lru_cache(maxsize=256)
+def fetch_unsplash_photo(query):
+    response = requests.get(
+        app.config["UNSPLASH_API_URL"],
+        params={"query": query, "per_page": 1, "orientation": "landscape"},
+        headers={"Authorization": f"Client-ID {app.config['UNSPLASH_ACCESS_KEY']}"},
+        timeout=10,
+    )
+    response.raise_for_status()
+    results = response.json().get("results", [])
+    if not results:
+        return None
+    photo = results[0]
+    return photo["urls"]["regular"], photo["user"]["name"], photo["user"]["links"]["html"]
+
+
+@app.route("/api/unsplash")
+@limiter.limit("30/minute")
+def unsplash_api():
+    query = request.args.get("query", "").strip()
+    if not query or len(query) > 120:
+        return jsonify({"error": "Enter a search query of at most 120 characters."}), 400
+
+    if not app.config["UNSPLASH_ACCESS_KEY"]:
+        return jsonify({"error": "Unsplash is not configured."}), 503
+
+    try:
+        photo = fetch_unsplash_photo(query.lower())
+    except (requests.RequestException, KeyError, ValueError) as error:
+        app.logger.warning("Unsplash request failed: %s", type(error).__name__)
+        return jsonify({"error": "Photos are temporarily unavailable."}), 502
+
+    if photo is None:
+        return jsonify({"error": "No photo found."}), 404
+
+    url, credit, credit_url = photo
+    response = jsonify(url=url, credit=credit, creditUrl=credit_url)
+    response.headers["Cache-Control"] = "public, max-age=86400"
+    return response
+
+
+@app.route("/place/<provider>/<path:place_id>")
+@limiter.limit("30/minute")
+def place_page(provider, place_id):
+    if provider not in PLACE_DETAIL_PROVIDERS:
+        abort(404)
+
+    check_in = request.args.get("check_in", request.args.get("checkin", "")).strip()
+    check_out = request.args.get("check_out", request.args.get("checkout", "")).strip()
+    city = request.args.get("city", "").strip()[:100]
+    currency = request.args.get("currency", "USD").strip().upper()
+    if not api_client.CURRENCY_PATTERN.fullmatch(currency):
+        currency = "USD"
+
+    adults = request.args.get("adults", type=int, default=2)
+    if not (1 <= adults <= 4):
+        adults = 2
+
+    try:
+        place = api_client.get_place(
+            provider=provider,
+            place_id=place_id,
+            check_in=check_in,
+            check_out=check_out,
+            adults=adults,
+            currency=currency,
+        )
+    except requests.RequestException:
+        app.logger.warning("Place provider request failed", exc_info=True)
+        abort(503, description="The place provider is currently unavailable.")
+    except api_client.ProviderLookupUnavailable:
+        abort(503, description="This place provider is not configured properly.")
+
+    if place is None:
+        if city:
+            flash("Details for this place are not available.")
+            return redirect(url_for("search", city=city))
+        abort(404, description="Place not found.")
+
+    user = get_current_user()
+    is_favorite = user is not None and any(
+        (favorite.provider, favorite.place_id) == (place["provider"], place["id"])
+        for favorite in user.favorites
+    )
+    return render_template(
+        "place.html", place=place, is_favorite=is_favorite,
+        can_save=place["provider"] in app.config["ALLOWED_PROVIDERS"], city=city,
+        check_in=check_in, check_out=check_out, adults=adults, currency=currency,
+        public_api_config={
+            "geoapifyKey": app.config["GEOAPIFY_API_KEY"],
+            "geoapifyTileUrl": app.config["GEOAPIFY_TILE_URL"],
+            "wikimediaUrl": app.config["WIKIMEDIA_API_URL"],
+            "unsplashUrl": app.config["UNSPLASH_API_URL"],
+            "unsplashKey": app.config["UNSPLASH_ACCESS_KEY"],
+        },
+    )
 
 # ===================================================================
 # AUTHENTICATION  --  YOU BUILD THIS (sign-up, log-in, log-out, sessions)
 # ===================================================================
-# This is YOUR work. The routes below are stubs. Implement them using what
-# you learned in the "Sessions & Login" slides. Tools already imported for
-# you at the top: generate_password_hash, check_password_hash, session,
-# and the validators validate_signup / validate_login.
-#
-# What each route should do:
-#   signup (POST): validate the form; reject an email that already exists;
-#                  hash the password; create the User; store session["user_id"];
-#                  redirect home.
-#   login  (POST): validate; find the user by email; check_password_hash;
-#                  on success store session["user_id"]; else show an error.
-#   logout        : session.clear(); redirect home.
-# A worked version of favorites below shows how session["user_id"] is used.
-
 @app.route("/signup", methods=["GET", "POST"])
 def signup():
     if request.method == "POST":
-        # Reject invalid signup fields before account creation.
         errors, email = validate_signup(request.form)
         if errors:
             return render_template("signup.html", errors=errors, data={"email": email})
@@ -499,11 +1079,9 @@ def signup():
 
 
 @app.route("/login", methods=["GET", "POST"])
-# Limit submitted login attempts while allowing users to open the form.
 @limiter.limit("5/minute", methods=["POST"])
 def login():
     if request.method == "POST":
-        # Reject invalid login fields before credential verification.
         errors, email = validate_login(request.form)
         if errors:
             return render_template("login.html", errors=errors, data={"email": email})
@@ -532,8 +1110,45 @@ def logout():
 @login_required
 def favorites():
     user = get_current_user()
-    favorites = db.session.scalars(db.select(Favorite).filter_by(user_id=user.id).order_by(Favorite.created_at.desc())).all()
-    return render_template("favorites.html", favorites=favorites)
+    
+    # 1. Get the raw favorite database rows
+    saved_favorites = db.session.scalars(
+        db.select(Favorite).filter_by(user_id=user.id).order_by(Favorite.created_at.desc())
+    ).all()
+    
+    # 2. Ask the API for the actual place details (name, type) when the provider still has them.
+    #    Every favorite stays in the list: if details can't be loaded, a plain card is shown
+    #    so the user can still remove it.
+    full_favorites = []
+    for fav in saved_favorites:
+        place = None
+        if fav.provider in PLACE_DETAIL_PROVIDERS:
+            try:
+                place = api_client.get_place(provider=fav.provider, place_id=fav.place_id)
+            except (requests.RequestException, api_client.ProviderLookupUnavailable):
+                app.logger.warning("Could not load favorite %s", fav.id)
+        if isinstance(place, dict) and place.get("name"):
+            full_favorites.append({
+                "name": place["name"],
+                "type": place.get("type"),
+                "provider": fav.provider,
+                "id": fav.place_id,
+                "favorite_id": fav.id,
+            })
+        else:
+            full_favorites.append({
+                "name": f"Saved place ({fav.provider} · {fav.place_id})",
+                "type": None,
+                "provider": fav.provider,
+                "id": fav.place_id,
+                "favorite_id": fav.id,
+            })
+
+    return render_template(
+        "favorites.html", 
+        favorites=full_favorites, 
+        detail_providers=PLACE_DETAIL_PROVIDERS,
+    )
 
 
 @app.route("/favorites/add", methods=["POST"])

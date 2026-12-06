@@ -64,8 +64,8 @@ async function BuildPage() {
             forecast.location.city,
             forecast.location.country
         );
-        const imageUrl = await getCityImage(forecast.location.city, forecast.location.country);
-        displayWeather(forecast, imageUrl);
+        const image = await getCityImage(forecast.location.city, forecast.location.country);
+        displayWeather(forecast, image);
     } catch (error) {
         console.error(error);
         let isCountryMismatch = false;
@@ -81,7 +81,6 @@ async function getCityForecast(city, country) {
     const lowerCountry = country.toLowerCase();
     let countryCode = countryCodes[lowerCountry] || "";
 
-    // A two-letter country code can be sent directly to Open-Meteo.
     if (countryCode === "" && /^[a-z]{2}$/i.test(country)) {
         countryCode = country.toUpperCase();
     }
@@ -105,7 +104,6 @@ async function getCityForecast(city, country) {
     let selectedLocation = null;
     let mostPopulatedLocation = null;
 
-    // Keep only results in the requested country, when one was entered.
     for (let i = 0; i < locations.length; i++) {
         const location = locations[i];
         let isInCountry = true;
@@ -121,7 +119,6 @@ async function getCityForecast(city, country) {
                 mostPopulatedLocation = location;
             }
 
-            // Prefer an exact city name match when one is available.
             if (location.name.toLowerCase() === city.toLowerCase()) {
                 selectedLocation = location;
                 break;
@@ -166,7 +163,8 @@ async function getCityForecast(city, country) {
     };
 }
 
-// Finds a Wikimedia photo for the destination.
+// Finds a photo for the destination: Wikimedia first, then Unsplash, then a placeholder.
+// Returns an object with the image url and optional photographer credit.
 async function getCityImage(city, country) {
     let searchText = `${city} ${country} landmark attraction`;
     const searchParameters = new URLSearchParams();
@@ -190,15 +188,44 @@ async function getCityImage(city, country) {
             const pages = data.query.pages;
             for (const pageId in pages) {
                 if (pages[pageId].thumbnail && pages[pageId].thumbnail.source) {
-                    return pages[pageId].thumbnail.source;
+                    return { url: pages[pageId].thumbnail.source, credit: "", creditUrl: "" };
                 }
             }
         }
     } catch (error) {
-        console.warn("Could not load a city photo.", error);
+        console.warn("Could not load a city photo from Wikimedia.", error);
     }
 
-    return makePlaceholder();
+    const unsplashImage = await getUnsplashImage(`${city} ${country}`.trim());
+    if (unsplashImage) {
+        return unsplashImage;
+    }
+
+    return { url: makePlaceholder(), credit: "", creditUrl: "" };
+}
+
+// Asks our own server for an Unsplash photo (the API key stays on the server).
+async function getUnsplashImage(query) {
+    try {
+        const response = await fetch(`/api/unsplash?query=${encodeURIComponent(query)}`);
+        if (!response.ok) {
+            return null;
+        }
+
+        const data = await response.json();
+        if (!data.url) {
+            return null;
+        }
+
+        return {
+            url: data.url,
+            credit: data.credit || "",
+            creditUrl: data.creditUrl || ""
+        };
+    } catch (error) {
+        console.warn("Could not load an Unsplash photo.", error);
+        return null;
+    }
 }
 
 // Requests nearby places and builds their cards.
@@ -215,7 +242,7 @@ async function loadPlaces(latitude, longitude, city, country) {
         }
 
         const data = await response.json();
-        placesBox.textContent = "";
+        placesBox.textContent = ""; // Clear the loading message
 
         if (!data.places || data.places.length === 0) {
             placesBox.textContent = "No nearby places were found.";
@@ -224,19 +251,32 @@ async function loadPlaces(latitude, longitude, city, country) {
 
         const placeCards = document.createElement("div");
         placeCards.className = "place-cards";
-        const placeImages = [];
+        let visibleCount = 0;
 
+        // Loop through places and fetch the image BEFORE building the card
         for (let i = 0; i < data.places.length; i++) {
             const place = data.places[i];
+
+            // Fetch the image
+            const imageUrl = await getPlaceImage(place.name, city, country);
+
+            // If no image was found, skip this place entirely
+            if (!imageUrl) {
+                continue;
+            }
+
+            visibleCount++;
+
+            // Build the card
             const card = document.createElement("article");
             card.className = "place-card";
 
+            // Add the image directly
             const placeImage = document.createElement("img");
             placeImage.className = "place-image";
-            placeImage.src = makePlaceholder();
+            placeImage.src = imageUrl;
             placeImage.alt = `Photo of ${place.name}`;
             card.appendChild(placeImage);
-            placeImages.push(placeImage);
 
             const placeName = document.createElement("h3");
             placeName.textContent = place.name;
@@ -253,22 +293,35 @@ async function loadPlaces(latitude, longitude, city, country) {
                 card.appendChild(details);
             }
 
+            const detailsLink = document.createElement("a");
+            const detailUrl = new URL(place.detail_url, window.location.origin);
+            if (city) {
+                detailUrl.searchParams.set("city", city);
+            }
+            detailsLink.href = detailUrl.href;
+            detailsLink.textContent = "View details";
+            detailsLink.className = "details-link";
+            card.appendChild(detailsLink);
+
             const mapLink = document.createElement("a");
             mapLink.href = place.url;
             mapLink.target = "_blank";
             mapLink.rel = "noopener";
             mapLink.textContent = "View on OpenStreetMap";
+            mapLink.className = "map-link";
             card.appendChild(mapLink);
 
             placeCards.appendChild(card);
         }
 
+        // Check if any places survived the image filter
+        if (visibleCount === 0) {
+            placesBox.textContent = "No nearby places with available photos were found.";
+            return;
+        }
+
         placesBox.appendChild(placeCards);
 
-        // Load one photo at a time to avoid sending many requests at once.
-        for (let i = 0; i < data.places.length; i++) {
-            placeImages[i].src = await getPlaceImage(data.places[i].name, city, country);
-        }
     } catch (error) {
         console.error(error);
         placesBox.textContent = "Nearby places could not be loaded right now. Please try again later.";
@@ -306,21 +359,21 @@ async function getPlaceImage(placeName, city, country) {
         console.warn(`Could not load a photo for ${placeName}.`, error);
     }
 
-    return makePlaceholder();
+    return "";
 }
 
-// Creates a simple image shown when no suitable photo is available.
+// Creates a simple placeholder image shown when no suitable photo is available.
 function makePlaceholder() {
     const svg = `
         <svg xmlns="http://www.w3.org/2000/svg" width="600" height="300">
             <rect width="100%" height="100%" fill="#e9ecef" />
             <text x="50%" y="54%" text-anchor="middle" fill="#6c757d" font-size="18">Photo unavailable</text>
         </svg>`;
-    return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
+    return `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(svg)}`;
 }
 
 // Displays current conditions and the five-day forecast.
-function displayWeather(forecast, imageUrl) {
+function displayWeather(forecast, image) {
     forecastBox.textContent = "";
     forecastBox.style.display = "block";
 
@@ -328,11 +381,10 @@ function displayWeather(forecast, imageUrl) {
     summary.className = "weather-summary";
 
     const cityImage = document.createElement("img");
-    cityImage.src = imageUrl;
+    cityImage.src = image.url;
     cityImage.alt = forecast.location.city;
     cityImage.className = "cityCardImage";
-    // Uses a placeholder if the photo URL cannot be loaded by the browser.
-    cityImage.onerror = function () {
+    cityImage.onerror = function () {  // If the image fails to load, replace it with a placeholder. onerror is an event listener. 
         cityImage.onerror = null;
         cityImage.src = makePlaceholder();
     };
@@ -380,6 +432,36 @@ function displayWeather(forecast, imageUrl) {
     weatherDetails.appendChild(windText);
 
     weatherInfo.appendChild(weatherDetails);
+
+    // Unsplash requires crediting the photographer and Unsplash
+    if (image.credit && image.creditUrl) {
+        const photoCredit = document.createElement("p");
+        photoCredit.className = "photo-credit";
+
+        const photographerUrl = new URL(image.creditUrl);
+        photographerUrl.searchParams.set("utm_source", "destination_app");
+        photographerUrl.searchParams.set("utm_medium", "referral");
+
+        const photographerLink = document.createElement("a");
+        photographerLink.href = photographerUrl.href;
+        photographerLink.target = "_blank";
+        photographerLink.rel = "noopener";
+        photographerLink.textContent = image.credit;
+
+        const unsplashLink = document.createElement("a");
+        unsplashLink.href = "https://unsplash.com/?utm_source=destination_app&utm_medium=referral";
+        unsplashLink.target = "_blank";
+        unsplashLink.rel = "noopener";
+        unsplashLink.textContent = "Unsplash";
+
+        photoCredit.appendChild(document.createTextNode("Photo by "));
+        // createTextNode lets you create a piece of text (like "Photo by ") without using any HTML tags. It's the safest way to insert text because it automatically escapes HTML, preventing hackers from injecting malicious scripts (XSS attacks).
+        photoCredit.appendChild(photographerLink);
+        photoCredit.appendChild(document.createTextNode(" on "));
+        photoCredit.appendChild(unsplashLink);
+        weatherInfo.appendChild(photoCredit);
+    }
+
     summary.appendChild(weatherInfo);
     forecastBox.appendChild(summary);
 

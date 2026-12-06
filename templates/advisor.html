@@ -1,0 +1,125 @@
+{% extends "base.html" %}
+{% block title %}Trip advisor{% endblock %}
+{% block content %}
+<div class="advisor-page">
+<header class="page-intro">
+  <h1>Trip advisor</h1>
+  <p class="hint">Tell us where you are going and what you like. We suggest stops for each day, and nothing is saved until you choose to save it.</p>
+</header>
+
+{% if message %}
+  <p class="notice" role="alert">{{ message }}</p>
+{% endif %}
+
+{% if errors %}
+  <ul class="form-errors" role="alert">
+    {% for error in errors.values() %}<li>{{ error }}</li>{% endfor %}
+  </ul>
+{% endif %}
+
+<section class="panel" aria-labelledby="plan-form-title">
+  {% if manual %}
+    <h2 id="plan-form-title">Start a manual itinerary</h2>
+  {% else %}
+    <h2 id="plan-form-title">Your trip</h2>
+  {% endif %}
+
+  <form class="plan-form" method="post" action="{{ draft_action if manual and draft_action else url_for('advisor') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    {% if manual and draft_action %}
+      <input type="hidden" name="intent" value="manual">
+    {% endif %}
+
+    <div class="field-row">
+      <div class="field">
+        <label for="city">City</label>
+        <input id="city" name="city" value="{{ data.city }}" maxlength="120" required>
+      </div>
+
+      <div class="field field-short">
+        <label for="country-code">Country code</label>
+        <input id="country-code" name="country_code" value="{{ data.country_code }}"
+               placeholder="LB" maxlength="2" pattern="[A-Za-z]{2}" required>
+      </div>
+
+      <div class="field">
+        <label for="region">Region (optional)</label>
+        <input id="region" name="region" value="{{ data.region }}" maxlength="120">
+      </div>
+    </div>
+
+    {% if not manual %}
+      <div class="field field-short">
+        <label for="day-count">Days</label>
+        <input id="day-count" type="number" name="day_count"
+               min="1" max="{{ max_days }}" value="{{ data.day_count }}" required>
+      </div>
+
+      <fieldset class="interest-options">
+        <legend>Interests</legend>
+        {% for value, label in interests.items() %}
+          <label class="interest">
+            <input type="checkbox" name="interests" value="{{ value }}"
+                   {% if value in data.interests %}checked{% endif %}>
+            <span>{{ label }}</span>
+          </label>
+        {% endfor %}
+      </fieldset>
+
+      <button type="submit" class="btn">Generate suggestion</button>
+    {% elif draft_action %}
+      <button type="submit" class="btn">Start draft</button>
+    {% else %}
+      <p class="hint">Draft saving will be available once the itinerary editor is connected.</p>
+      <a href="{{ url_for('advisor', city=data.city, country_code=data.country_code, region=data.region) }}">
+        Back to the advisor
+      </a>
+    {% endif %}
+  </form>
+
+  {% if not manual %}
+    <p class="alt-action">
+      Prefer to choose your own stops?
+      <a href="{{ url_for('advisor', manual=1, city=data.city, country_code=data.country_code, region=data.region) }}">Plan manually</a>
+    </p>
+  {% endif %}
+</section>
+
+{% if preview %}
+  <section class="advisor-preview" aria-labelledby="advisor-preview">
+    <h2 id="advisor-preview">Suggested itinerary for {{ destination.city }}</h2>
+    <p class="hint">Review the stops below. Refreshing or leaving this page does not save anything.</p>
+
+    <div class="day-plans">
+      {% for day in preview %}
+        <article class="day-card">
+          <h3>Day {{ day.day }}</h3>
+          {% if day.stops %}
+            <ol class="stop-list">
+              {% for stop in day.stops %}
+                <li>
+                  <a href="{{ url_for('place_page', provider=stop.provider, place_id=stop.place_id) }}" dir="auto">{{ stop.name }}</a>
+                  {% if stop.category %}<span class="stop-category">{{ stop.category }}</span>{% endif %}
+                </li>
+              {% endfor %}
+            </ol>
+          {% else %}
+            <p class="hint">No stops suggested for this day.</p>
+          {% endif %}
+        </article>
+      {% endfor %}
+    </div>
+
+    {% if draft_action %}
+      <form class="save-draft" method="post" action="{{ draft_action }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="intent" value="advisor">
+        <input type="hidden" name="preview_token" value="{{ preview_token }}">
+        <button type="submit" class="btn save">Save as draft</button>
+        <span class="hint">Not happy with it? Change your choices above and generate again.</span>
+      </form>
+    {% endif %}
+  </section>
+{% endif %}
+</div>
+{% endblock %}

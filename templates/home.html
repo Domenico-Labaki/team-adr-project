@@ -6,22 +6,37 @@
   <div class="hero-inner">
     <h1>Where to next?</h1>
     <p class="hero-lead">Pick a place. We’ll bring the weather, the map and the spots worth seeing.</p>
-    <form id="destination-form" class="ticket" method="get" action="{{ url_for('search') }}">
-      <div class="ticket-field">
-        <label for="country">Country</label>
-        <input type="text" id="country" name="country" placeholder="e.g Japan">
-      </div>
-      <div class="ticket-field">
-        <label for="city">City</label>
-        <input type="text" id="city" name="city" placeholder="e.g Kyoto" required>
-      </div>
+    <form id="destination-form" class="ticket" method="get"
+          action="{{ url_for('search') }}"
+          data-suggestions-url="{{ url_for('destination_suggestions_api') }}">
+      {% for field, label, example in [
+        ("country", "Country", "Japan"),
+        ("city", "City", "Kyoto")
+      ] %}
+        <div class="ticket-field">
+          <div class="destination-field-heading">
+            <label for="{{ field }}">{{ label }}</label>
+            <button type="button" class="destination-undo" id="{{ field }}-undo"
+                    aria-label="Undo {{ label | lower }} correction" hidden>Undo</button>
+          </div>
+          <div class="destination-input">
+            <input type="text" id="{{ field }}" name="{{ field }}"
+                   placeholder="e.g. {{ example }}"{% if field == "city" %} required{% endif %}>
+            <ul class="destination-suggestions" id="{{ field }}-suggestions"
+                role="listbox" aria-label="{{ label }} suggestions" hidden></ul>
+          </div>
+        </div>
+      {% endfor %}
       <div class="ticket-stub">
         <button type="submit">Explore</button>
       </div>
     </form>
+    <p id="destination-status" class="destination-status" role="status"></p>
+    <p class="hero-browse">Not sure where to go? <a href="/destinations">Browse destinations</a></p>
   </div>
 </section>
 {% endblock %}
+
 {% block content %}
 <section id="featured">
   <h2>Featured Destinations</h2>
@@ -42,4 +57,8 @@
     <p class="hint">No featured destinations yet.</p>
   {% endif %}
 </section>
+{% endblock %}
+
+{% block page_scripts %}
+<script type="module" src="{{ url_for('static', filename='js/home.js') }}"></script>
 {% endblock %}

@@ -48,6 +48,12 @@ implement** (see the "Sessions & Login" slides).
   restarts, and it is separate from the starter `app.db`.
 - Run `flask init-db` before the first startup. It creates missing tables and
   preserves existing data. Changes to existing tables require a migration.
+- For an existing SQLite or PostgreSQL database, run
+  `python -m flask --app app upgrade-place-providers` against the intended
+  database before enabling Geoapify favorites or itinerary stops. Use
+  `ALLOWED_PROVIDERS=geoapify` to allow new favorites. The legacy setting
+  `ALLOWED_PROVIDERS=overpass` falls back to Geoapify. Existing Overpass favorites
+  stay visible and removable in My Favorites.
 
 ## Environment variables
 
@@ -57,15 +63,15 @@ directory. Environment variables already set in your shell or on the command
 line take precedence over values in `.env`. Git ignores `.env`.
 
 Copy the API settings from `.env.example` into your ignored `.env`, and set
-`GEOAPIFY_API_KEY` to your browser map key. API URLs have the defaults shown in
-`.env.example`; the key has no default. Without a key, weather and places still
-load, and the map displays an unavailable message.
+`GEOAPIFY_API_KEY` to a key configured for map tiles, Places, Place Details, and
+Geocoding. API URLs have the defaults shown in `.env.example`; the key has no
+default. Weather can still load when the Geoapify calls are unavailable.
 
 Geoapify, Open-Meteo geocoding/forecast, and Wikipedia settings are serialized
 into the destination page for direct browser requests. The Geoapify key remains
-visible to visitors in the page and tile requests. `OVERPASS_API_URL` stays on
-the server. `SECRET_KEY` and `DATABASE_URL` are never included in this public
-configuration. Attribution, sample-image, and library CDN links are not API
+visible to visitors in the page and tile requests. `SECRET_KEY` and
+`DATABASE_URL` are never included in this public configuration.
+Attribution, sample-image, and library CDN links are not API
 configuration and remain in the source.
 
 On Render, set the same variables in the service's Environment settings and
@@ -93,6 +99,35 @@ static/style.css
 requirements.txt  packages
 Procfile          start command for Render (gunicorn)
 ```
+
+## Local verification
+
+Run the full suite with an isolated SQLite configuration.
+
+```bash
+FLASK_SKIP_DOTENV=1 RENDER=false DATABASE_URL='sqlite:///:memory:' \
+  python -m unittest discover -s tests -v
+```
+
+To repeat the security checks on disposable PostgreSQL, start a local test
+database and wait for `pg_isready` to succeed.
+
+```bash
+docker run --rm -d --name bromelard-test-postgres \
+  -e POSTGRES_DB=bromelard_test -e POSTGRES_PASSWORD=fixture \
+  -p 127.0.0.1::5432 postgres:16-bookworm
+docker exec bromelard-test-postgres pg_isready -h 127.0.0.1 -U postgres -d bromelard_test
+pg_test_port=$(docker port bromelard-test-postgres 5432/tcp | cut -d: -f2)
+FLASK_SKIP_DOTENV=1 RENDER=false DATABASE_URL='sqlite:///:memory:' \
+  SCRUM24_TEST_POSTGRES_URL="postgresql+psycopg2://postgres:fixture@127.0.0.1:$pg_test_port/bromelard_test" \
+  python -m unittest discover -s tests -p 'test_security.py' -v
+docker stop bromelard-test-postgres
+```
+
+The security tests use a fresh schema per PostgreSQL test and remove it
+afterward. They cover session expiry, login throttling, CSRF, ownership,
+concurrent Favorites saves, audit writes and rollback, escaping, and error
+logging.
 
 ## Deploy
 Push to your **team GitHub repo**, then follow the **"Set Up Your Team's Database

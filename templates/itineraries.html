@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block title %}My trips: Brom el ARD{% endblock %}
+{% block content %}
+<div class="itinerary-page">
+<header class="page-intro">
+  <h1>My trips</h1>
+  <a class="btn" href="{{ url_for('advisor') }}">Plan a new trip</a>
+</header>
+
+{% if trips %}
+  <ul class="trip-list">
+    {% for itinerary, destination in trips %}
+      <li class="trip-card">
+        <h2><a href="{{ url_for('itinerary_detail', itinerary_id=itinerary.id) }}">{{ itinerary.title }}</a></h2>
+        <p>{{ destination.city }}, {{ destination.country }}</p>
+        {% if itinerary.start_date and itinerary.end_date %}
+          <p class="itinerary-dates">{{ itinerary.start_date }} to {{ itinerary.end_date }}</p>
+        {% endif %}
+        <p class="status-label status-{{ itinerary.status }}">{{ itinerary.status | capitalize }}</p>
+      </li>
+    {% endfor %}
+  </ul>
+{% else %}
+  <p class="hint">You have no trips yet. <a href="{{ url_for('advisor') }}">Ask the advisor</a> or plan one manually.</p>
+{% endif %}
+</div>
+{% endblock %}
