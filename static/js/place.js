@@ -4,6 +4,8 @@
 
 import { apiConfig } from "./modules/config.js";
 
+const UNSPLASH_API = apiConfig.unsplashUrl;
+const UNSPLASH_KEY = apiConfig.unsplashKey;
 const WIKIMEDIA_API = apiConfig.wikimediaUrl;
 const GEOAPIFY_KEY = apiConfig.geoapifyKey;
 const GEOAPIFY_TILE_URL = apiConfig.geoapifyTileUrl;
@@ -107,23 +109,42 @@ function showPlaceMap(lat, lon, name) {
 
 // Looks for a photo only when the server didn't supply one.
 async function loadPlacePhoto() {
-    if (!photoBox) {
-        return;
-    }
-    // Keep an image already supplied by the server.
-    if (photoBox.querySelector("img")) {
-        return;
-    }
+    if (!photoBox) return;
+    if (photoBox.querySelector("img")) return;
+
     const name = (photoBox.dataset.name || "").trim();
     const context = (photoBox.dataset.context || "").trim();
-    if (!name) {
-        return;
+    if (!name) return;
+
+    // 1. Try Wikimedia first
+    let photo = await getWikimediaImage(name, context);
+
+    // 2. If Wikimedia failed, try Unsplash!
+    if (!photo) {
+        photo = await getUnsplashImage(`${name} ${context}`.trim());
     }
-    const photo = await getWikimediaImage(name, context);
+
+    // 3. Show the photo if we got one
     if (photo) {
         renderPlacePhoto(photo, name);
     }
-    // Otherwise, leave the existing placeholder in place.
+}
+
+async function getUnsplashImage(query) {
+    if (!UNSPLASH_KEY) return null;
+    try {
+        const response = await fetch(`/api/unsplash?query=${encodeURIComponent(query)}`);
+        if (!response.ok) return null;
+        const data = await response.json();
+        if (!data.url) return null;
+        return {
+            url: data.url,
+            creditText: data.credit ? `Photo by ${data.credit} on Unsplash` : ""
+        };
+    } catch (error) {
+        console.warn("Could not load an Unsplash photo.", error);
+        return null;
+    }
 }
 
 

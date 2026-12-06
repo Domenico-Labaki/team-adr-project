@@ -242,7 +242,7 @@ async function loadPlaces(latitude, longitude, city, country) {
         }
 
         const data = await response.json();
-        placesBox.textContent = "";
+        placesBox.textContent = ""; // Clear the loading message
 
         if (!data.places || data.places.length === 0) {
             placesBox.textContent = "No nearby places were found.";
@@ -362,14 +362,6 @@ async function getPlaceImage(placeName, city, country) {
     return "";
 }
 
-// Creates the message shown when a place has no working photo.
-function createNoImageMessage() {
-    const message = document.createElement("div");
-    message.className = "place-image-unavailable";
-    message.textContent = "No image available";
-    return message;
-}
-
 // Creates a simple placeholder image shown when no suitable photo is available.
 function makePlaceholder() {
     const svg = `
@@ -392,7 +384,7 @@ function displayWeather(forecast, image) {
     cityImage.src = image.url;
     cityImage.alt = forecast.location.city;
     cityImage.className = "cityCardImage";
-    cityImage.onerror = function () {
+    cityImage.onerror = function () {  // If the image fails to load, replace it with a placeholder. onerror is an event listener. 
         cityImage.onerror = null;
         cityImage.src = makePlaceholder();
     };
@@ -463,6 +455,7 @@ function displayWeather(forecast, image) {
         unsplashLink.textContent = "Unsplash";
 
         photoCredit.appendChild(document.createTextNode("Photo by "));
+        // createTextNode lets you create a piece of text (like "Photo by ") without using any HTML tags. It's the safest way to insert text because it automatically escapes HTML, preventing hackers from injecting malicious scripts (XSS attacks).
         photoCredit.appendChild(photographerLink);
         photoCredit.appendChild(document.createTextNode(" on "));
         photoCredit.appendChild(unsplashLink);

@@ -1005,6 +1005,8 @@ def place_page(provider, place_id):
             "geoapifyKey": app.config["GEOAPIFY_API_KEY"],
             "geoapifyTileUrl": app.config["GEOAPIFY_TILE_URL"],
             "wikimediaUrl": app.config["WIKIMEDIA_API_URL"],
+            "unsplashUrl": app.config["UNSPLASH_API_URL"],
+            "unsplashKey": app.config["UNSPLASH_ACCESS_KEY"],
         },
     )
 
@@ -1070,9 +1072,37 @@ def logout():
 @login_required
 def favorites():
     user = get_current_user()
-    favorites = db.session.scalars(db.select(Favorite).filter_by(user_id=user.id).order_by(Favorite.created_at.desc())).all()
+    
+    # 1. Get the raw favorite database rows
+    saved_favorites = db.session.scalars(
+        db.select(Favorite).filter_by(user_id=user.id).order_by(Favorite.created_at.desc())
+    ).all()
+    
+    # 2. Ask the API for the actual place details (name, photo, type)
+    full_favorites = []
+    for fav in saved_favorites:
+        try:
+            place = api_client.get_place(provider=fav.provider, place_id=fav.place_id)
+            if place:
+                # Save the database ID so the "Remove" button still works
+                place['favorite_id'] = fav.id 
+                full_favorites.append(place)
+        except Exception as e:
+            app.logger.warning(f"Could not load favorite {fav.id}: {e}")
+            # Fallback if the API fails so the user can still delete it
+            full_favorites.append({
+                "name": "Saved place (details unavailable)",
+                "provider": fav.provider,
+                "id": fav.place_id,
+                "favorite_id": fav.id,
+                "photo": None,
+                "type": None
+            })
+
     return render_template(
-        "favorites.html", favorites=favorites, detail_providers=PLACE_DETAIL_PROVIDERS,
+        "favorites.html", 
+        favorites=full_favorites, 
+        detail_providers=PLACE_DETAIL_PROVIDERS,
     )
 
 

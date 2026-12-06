@@ -276,7 +276,8 @@ button:disabled, .btn:disabled { opacity:.55; cursor:not-allowed; }
 .featured-country { font-size:.85rem; color:#64748b; }
 .featured-desc { font-size:.9rem; line-height:1.45; margin-top:.35rem !important; }
 .featured-credit { font-size:.75rem; color:#64748b; }
-.featured-credit a { color:inherit; }
+.featured-credit a { color:inherit; }
+
 /* Only one featured destination: one wide card, photo left and text right (from 700px) */
 @media (min-width:700px) {
   .featured-grid:has(> .featured-card:only-child) { grid-template-columns:1fr; }
@@ -311,8 +312,10 @@ button:disabled, .btn:disabled { opacity:.55; cursor:not-allowed; }
 .country-list .selected button, .country-list .selected a { color:inherit; }
 
 /* City chips: pill-shaped links that wrap onto new lines */
-.city-list { list-style:none; padding:0; margin:0; display:flex; flex-wrap:wrap; gap:.5rem; }
-/* Before a country is picked: the hint sits in the middle of the empty panel */
+.city-list { list-style:none; padding:0; margin:0; display:flex; flex-wrap:wrap; gap:.5rem; }
+
+/* Before a country is picked: the hint sits in the middle of the empty panel */
+
 .city-list:has(> .hint:only-child) { flex:1; align-items:center; justify-content:center; text-align:center; min-height:8rem; }
 .city-list a { display:inline-block; padding:.4rem .9rem; border-radius:999px; background:var(--bg);
                border:1px solid var(--line); color:var(--ink); text-decoration:none; }
@@ -481,7 +484,8 @@ button:disabled, .btn:disabled { opacity:.55; cursor:not-allowed; }
 .field { display:flex; flex-direction:column; gap:.3rem; min-width:0; }
 .field-row > .field { flex:1 1 12rem; }          /* widths only matter inside a row */
 .field-row > .field-short { flex:0 1 8rem; }
-.plan-form > .field-short { max-width:8rem; }   /* Days on its own line stays narrow */
+.plan-form > .field-short { max-width:8rem; }   /* Days on its own line stays narrow */
+
 .itinerary-layout .plan-form > .field,
 .itinerary-layout .plan-form > .field-row { max-width:40rem; }   /* title and notes not stretched across the page */
 .field-row { display:flex; flex-wrap:wrap; gap:.9rem; }
@@ -606,4 +610,50 @@ body.auth-page .container h1::after { display:none; }   /* the card's apricot to
 @media (max-width:600px) {
   .auth-page main { padding:1.25rem .75rem; }
   .auth-page .container { padding:1.5rem 1.25rem; }
+}
+/* ---------- Favorites Page Overhaul ---------- */
+.favorite-card {
+    display: flex;
+    flex-direction: column;
+    background: #fff;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    box-shadow: var(--shadow);
+    transition: border-color .15s ease;
+}
+
+.favorite-card:hover {
+    border-color: #b9cad9;
+}
+
+.favorite-content {
+    padding: 1.25rem;
+    display: flex;
+    flex-direction: column;
+    flex-grow: 1;
+}
+
+.favorite-content h3 {
+    margin-top: 0;
+    margin-bottom: 0.25rem;
+    font-size: 1.15rem;
+    color: var(--navy);
+}
+
+.favorite-type {
+    color: #64748b;
+    font-size: 0.85rem;
+    margin-bottom: 1.25rem;
+    flex-grow: 1;
+}
+
+.favorite-actions {
+    display: flex;
+    gap: 10px;
+    align-items: center;
+    margin-top: auto;
+}
+
+.favorite-actions form {
+    margin: 0;
 }
