@@ -5,6 +5,7 @@ import json
 import logging
 import os
 import re
+from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from functools import lru_cache, wraps
 from ipaddress import ip_address
@@ -50,7 +51,11 @@ from models import (
 )
 from validators import (
     ADVISOR_INTERESTS,
+    ADVISOR_MAX_CITIES,
     ADVISOR_MAX_DAYS,
+    ADVISOR_MAX_STOPS_PER_DAY,
+    ADVISOR_MESSAGE_LIMIT,
+    validate_advisor_filters,
     validate_advisor_request,
     validate_advisor_suggestion,
     validate_destination_request,
@@ -413,6 +418,18 @@ def find_city_destination(city, country):
     return matches[0] if len(matches) == 1 else None
 
 
+@app.get("/admin/destinations/feature")
+@admin_required
+def admin_feature_status():
+    city = request.args.get("city", "").strip()
+    country = request.args.get("country", "").strip()
+    if not 1 <= len(city) <= 120 or not re.fullmatch("[A-Z]{2}", country):
+        abort(400)
+    destination = find_city_destination(city, country)
+    featured_id = destination.id if destination and destination.is_featured else None
+    return jsonify(featured_id=featured_id), 200, {"Cache-Control": "private, no-store"}
+
+
 @app.post("/admin/destinations/feature")
 @admin_required
 def admin_feature_destination():
@@ -453,6 +470,8 @@ def admin_feature_destination():
             abort(404)
         destination = db.get_or_404(Destination, destination_id)
         return_url = url_for("destinations_page", _anchor="featured")
+        if action == "unfeature" and request.form.get("return_to") == "city":
+            return_url = url_for("search", city=destination.city, country=destination.country)
 
     if action == "description":
         description = request.form.get("description")
@@ -485,7 +504,7 @@ ADVISOR_PREVIEW_MAX_AGE = 15 * 60
 
 def render_advisor(
     data, *, errors=None, message=None, destination=None, preview=None,
-    preview_token=None, manual=False, status=200,
+    preview_token=None, manual=False, status=200, preview_cities=(), location_notices=(),
 ):
     if manual:
         return render_trip_start(data=data, errors=errors, message=message, status=status)
@@ -503,7 +522,11 @@ def render_advisor(
         destination=destination,
         preview=preview,
         preview_token=preview_token,
-        manual=manual,
+        preview_cities=preview_cities,
+        location_notices=location_notices,
+        filter_countries=data.get("countries", [data["country_code"]] if data.get("country_code") else []),
+        filter_cities=data.get("cities", [(data["country_code"], data["city"])] if data.get("city") and data.get("country_code") else []),
+        message_limit=ADVISOR_MESSAGE_LIMIT,
         draft_action=draft_action,
         interests=ADVISOR_INTERESTS,
         max_days=ADVISOR_MAX_DAYS,
@@ -520,9 +543,12 @@ def advisor():
             "city": request.args.get("city", "")[:120],
             "country_code": request.args.get("country_code", "")[:2],
             "region": request.args.get("region", "")[:120],
-            "day_count": "1",
+            "day_count": "",
             "interests": (),
         }, manual=request.args.get("manual") == "1")
+
+    if request.form.get("mode") == "filters":
+        return advisor_from_filters()
 
     errors, data = validate_advisor_request(request.form)
     if errors:
@@ -591,6 +617,173 @@ def advisor():
     )
 
 
+def complete_advisor_filters(data, catalog):
+    cities = data["cities"]
+    days = int(data["day_count"]) if data["day_count"] else None
+    interests = data["interests"]
+    missing = set(data["countries"]) - {code for code, _ in cities}
+    if data["traveler_message"] or not cities or missing:
+        inferred = api_client.interpret_advisor_filters(
+            data, catalog, ADVISOR_INTERESTS, ADVISOR_MAX_DAYS, ADVISOR_MAX_CITIES,
+        )
+        try:
+            guessed = [(row["country"], row["city"].strip()) for row in inferred["cities"]]
+            guessed_days = inferred["day_count"]
+            guessed_interests = inferred["interests"]
+            if (
+                not guessed or len(guessed) > ADVISOR_MAX_CITIES
+                or any(code not in catalog or not 1 <= len(city) <= 120 for code, city in guessed)
+                or type(guessed_days) is not int or not 1 <= guessed_days <= ADVISOR_MAX_DAYS
+                or not isinstance(guessed_interests, list) or set(guessed_interests) - ADVISOR_INTERESTS.keys()
+            ):
+                raise ValueError
+        except (AttributeError, KeyError, TypeError, ValueError):
+            raise api_client.InvalidAdvisorOutput from None
+        if data["traveler_message"]:
+            cities, days, interests = guessed, guessed_days, guessed_interests
+        else:
+            cities = cities + [pair for pair in guessed if pair[0] in missing or not data["countries"]]
+            days = days or guessed_days
+            interests = interests or guessed_interests
+            if not missing.issubset({code for code, _ in cities}):
+                raise api_client.InvalidAdvisorOutput
+    cities = list(dict.fromkeys(cities))
+    if not cities:
+        raise api_client.InvalidAdvisorOutput
+    return cities, days or min(len(cities), ADVISOR_MAX_DAYS), list(dict.fromkeys(interests))
+
+
+def advisor_from_filters():
+    errors, data = validate_advisor_filters(request.form)
+    if errors:
+        return render_advisor(data, errors=errors, status=400)
+    user_id = get_current_user().id
+    location_notices = []
+
+    with advisor_rate_limit(user_id):
+        try:
+            catalog = api_client.trip_catalog([])
+            if any(code not in catalog for code in data["countries"]):
+                return render_advisor(data, errors={"countries": "Choose countries from the list."}, status=400)
+            cities, days, interests = complete_advisor_filters(data, catalog)
+            data.update(
+                countries=list(dict.fromkeys(code for code, _ in cities)),
+                cities=cities, day_count=str(days), interests=interests,
+            )
+            if len(cities) > ADVISOR_MAX_CITIES:
+                return render_advisor(data, errors={"cities": "Choose fewer cities for this trip."}, status=400)
+
+            def load_places(pair):
+                code, city = pair
+                corrected = False
+                try:
+                    destination = api_client.trip_city_choices(city, code)[0]
+                except api_client.DestinationNotFound:
+                    try:
+                        _, correction = api_client.destination_suggestions("city", city, code)
+                        if not correction:
+                            return None, (), False
+                        destination = api_client.trip_city_choices(correction, code)[0]
+                        corrected = True
+                    except (api_client.DestinationNotFound, api_client.DestinationCatalogUnavailable,
+                            api_client.AdvisorProviderUnavailable):
+                        return None, (), False
+                places = api_client.search_places(
+                    destination["latitude"], destination["longitude"], interests=interests,
+                )
+                return destination, places, corrected
+
+            with ThreadPoolExecutor(max_workers=min(4, len(cities))) as pool:
+                found = list(pool.map(load_places, cities))
+
+            destinations = {}
+            candidates = {}
+            seen = set()
+            skipped = False
+            for (code, city), (destination, places, corrected) in zip(cities, found):
+                if destination is None:
+                    skipped = True
+                    location_notices.append(f"Couldn’t find {city}, {catalog[code]}.")
+                    continue
+                if corrected:
+                    location_notices.append(f"Used {destination['city']} for {city}.")
+                city_id = destination["geoapify_place_id"]
+                if city_id in destinations:
+                    continue
+                city_places = [place for place in places if (place["provider"], place["id"]) not in seen]
+                if not city_places:
+                    skipped = True
+                    location_notices.append(f"No matching stops were found near {destination['city']}.")
+                    continue
+                destinations[city_id] = destination
+                for place in city_places[:max(4, 60 // len(cities))]:
+                    candidates[f"p{len(candidates) + 1}"] = {**place, "destination": city_id}
+                    seen.add((place["provider"], place["id"]))
+
+            if not destinations:
+                return render_advisor(
+                    data, message="Choose another city or change your interests to get an itinerary.",
+                    location_notices=location_notices,
+                )
+            if len(candidates) < days:
+                if not skipped:
+                    return render_advisor(data, message="There aren’t enough nearby places for that many days.")
+                days = len(candidates)
+                location_notices.append(f"The preview covers {days} of the requested days based on the stops available.")
+            if len(destinations) > days * ADVISOR_MAX_STOPS_PER_DAY:
+                return render_advisor(
+                    data, errors={"days": "Choose more days or fewer cities."},
+                    location_notices=location_notices, status=400,
+                )
+            data["cities"] = [(item["country_code"], item["city"]) for item in destinations.values()]
+            data["countries"] = list(dict.fromkeys(code for code, _ in data["cities"]))
+            data["day_count"] = str(days)
+            primary = next(iter(destinations.values()))
+            preferences = data["history"] + [data["traveler_message"]] if data["traveler_message"] else []
+            suggestion = api_client.generate_advisor_suggestion(
+                primary, days, interests, candidates,
+                destinations=[
+                    {"id": city_id, "city": item["city"], "country": item["country"]}
+                    for city_id, item in destinations.items()
+                ],
+                preferences=preferences,
+            )
+        except (api_client.DestinationCatalogUnavailable, api_client.AdvisorProviderUnavailable, requests.RequestException):
+            return render_advisor(data, message="Suggestions are temporarily unavailable. Try again or plan manually.",
+                                  location_notices=location_notices, status=503)
+        except api_client.InvalidAdvisorOutput:
+            return render_advisor(data, message="The advisor returned an incomplete suggestion. Try again or plan manually.",
+                                  location_notices=location_notices, status=502)
+
+    try:
+        preview = validate_advisor_suggestion(suggestion, days, candidates)
+        by_reference = {(place["provider"], place["id"]): place for place in candidates.values()}
+        stops = []
+        for day in preview:
+            for stop in day["stops"]:
+                place = by_reference[stop["provider"], stop["place_id"]]
+                stop["city"] = destinations[place["destination"]]["city"] if len(destinations) > 1 else None
+                stops.append({
+                    **{key: stop[key] for key in ("provider", "place_id", "day", "position", "name")},
+                    "destination": place["destination"], "latitude": place["lat"], "longitude": place["lon"],
+                })
+        if {stop["destination"] for stop in stops} != destinations.keys():
+            raise ValueError
+    except ValueError:
+        return render_advisor(data, message="The advisor returned an invalid suggestion. Try again or plan manually.",
+                              location_notices=location_notices, status=502)
+
+    token = trip_token(ADVISOR_PREVIEW_SALT).dumps({
+        "user_id": user_id, "destination": primary, "destinations": list(destinations.values()),
+        "countries": {code: catalog[code] for code in data["countries"]}, "stops": stops,
+    })
+    return render_advisor(
+        data, destination=primary, preview=preview, preview_token=token,
+        preview_cities=[item["city"] for item in destinations.values()],
+        location_notices=location_notices,
+    )
+
+
 def load_advisor_preview(token, user_id):
     if not token:
         abort(400)
@@ -645,7 +838,7 @@ def save_destination(user_id, destination):
     ).one()
 
 
-def save_itinerary_draft(user_id, destination, stops, countries=None):
+def save_itinerary_draft(user_id, destination, stops, countries=None, destinations=()):
     try:
         saved_destination = save_destination(user_id, destination) if destination else None
         if saved_destination and not countries:
@@ -659,13 +852,20 @@ def save_itinerary_draft(user_id, destination, stops, countries=None):
         db.session.add(itinerary)
         db.session.flush()
         itinerary_id = itinerary.id
-        if saved_destination:
-            db.session.add(ItineraryCity(itinerary_id=itinerary_id, destination_id=saved_destination.id))
+        trip_cities = {saved_destination.geoapify_place_id: saved_destination} if saved_destination else {}
+        for item in destinations:
+            key = item["geoapify_place_id"]
+            if key not in trip_cities:
+                trip_cities[key] = save_destination(user_id, item)
+        db.session.add_all([
+            ItineraryCity(itinerary_id=itinerary_id, destination_id=item.id)
+            for item in trip_cities.values()
+        ])
         db.session.add_all([
             ItineraryCountry(itinerary_id=itinerary_id, code=code, name=name)
             for code, name in countries.items()
         ])
-        db.session.add_all([
+        saved_stops = [
             ItineraryStop(
                 itinerary_id=itinerary_id,
                 provider=stop["provider"],
@@ -674,7 +874,17 @@ def save_itinerary_draft(user_id, destination, stops, countries=None):
                 position=stop["position"],
             )
             for stop in stops
-        ])
+        ]
+        db.session.add_all(saved_stops)
+        if destinations:
+            db.session.flush()
+            db.session.add_all([
+                ItineraryStopLocation(
+                    stop_id=saved.id, destination_id=trip_cities[stop["destination"]].id,
+                    name=stop["name"], latitude=stop["latitude"], longitude=stop["longitude"],
+                )
+                for saved, stop in zip(saved_stops, stops)
+            ])
         db.session.commit()
     except SQLAlchemyError:
         db.session.rollback()
@@ -764,6 +974,7 @@ def itinerary_create():
     intent = request.form.get("intent")
 
     countries = None
+    destinations = ()
     if intent == "planner":
         codes = list(dict.fromkeys(request.form.getlist("country")))
         try:
@@ -779,6 +990,8 @@ def itinerary_create():
         preview = load_advisor_preview(request.form.get("preview_token"), user_id)
         destination = preview["destination"]
         stops = preview["stops"]
+        countries = preview.get("countries")
+        destinations = preview.get("destinations", ())
     elif intent == "manual":
         errors, data = validate_destination_request(request.form)
         if errors:
@@ -806,7 +1019,7 @@ def itinerary_create():
     else:
         abort(400)
 
-    itinerary_id = save_itinerary_draft(user_id, destination, stops, countries)
+    itinerary_id = save_itinerary_draft(user_id, destination, stops, countries, destinations)
     return redirect(url_for("itinerary_detail", itinerary_id=itinerary_id), code=303)
 
 

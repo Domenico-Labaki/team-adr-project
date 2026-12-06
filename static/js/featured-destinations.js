@@ -3,6 +3,36 @@ import { apiConfig } from "./modules/config.js";
 const WIKIMEDIA_API = apiConfig.wikimediaUrl;
 const featuredGrid = document.getElementById("featured-grid");
 
+function initFeaturedNavigation() {
+    const navigation = document.querySelector(".featured-navigation");
+    if (!featuredGrid || !navigation) return;
+
+    const cards = [...featuredGrid.children];
+    const previous = navigation.querySelector('[data-featured-step="-1"]');
+    const next = navigation.querySelector('[data-featured-step="1"]');
+    const startOf = (card) => card.offsetLeft - cards[0].offsetLeft;
+    const activeIndex = () => Math.round(featuredGrid.scrollLeft / startOf(cards[1]));
+
+    function updateNavigation() {
+        const index = activeIndex();
+        previous.disabled = index <= 0;
+        next.disabled = index >= cards.length - 1;
+    }
+
+    navigation.addEventListener("click", (event) => {
+        const button = event.target.closest("[data-featured-step]");
+        if (!button) return;
+        const card = cards[activeIndex() + Number(button.dataset.featuredStep)];
+        if (!card) return;
+        const behavior = window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth";
+        featuredGrid.scrollTo({ left: startOf(card), behavior });
+    });
+    featuredGrid.addEventListener("scroll", updateNavigation, { passive: true });
+    window.addEventListener("resize", updateNavigation);
+    updateNavigation();
+    navigation.hidden = false;
+}
+
 // ---------- Featured cards ----------
 
 // Adds a photo to every featured card.
@@ -110,4 +140,5 @@ async function getUnsplashImage(city, country) {
     };
 }
 
+initFeaturedNavigation();
 loadFeaturedPhotos();

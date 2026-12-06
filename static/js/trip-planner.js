@@ -150,6 +150,7 @@ function renderCities() {
 function changeCountry(code, preferredCity) {
     country = code;
     cityRevision += 1;
+    get("city-search-label").textContent = `Find a city in ${countries[code]}`;
     get("city-search").value = "";
     get("city-choices").hidden = true;
     get("country-tabs").replaceChildren(...[...selected].map((entry) =>

@@ -10,26 +10,24 @@
 <p class="hint">Pick a city on the home page to see its weather, map and places.</p>
 <a href="{{ url_for('home') }}">Back to Home</a>
 {% else %}
-<h1>Explore {{ city }}</h1>
-{% if can_feature_destination %}
-<section class="panel" aria-label="Feature destination">
-  {% if destination and destination.is_featured %}
-  <a href="{{ url_for('destinations_page', _anchor='featured') }}">Manage featured destinations</a>
-  {% else %}
-  <form method="post" action="{{ url_for('admin_feature_destination') }}" class="admin-form">
+<header class="page-intro">
+  <h1>Explore {{ city }}</h1>
+  {% if can_feature_destination %}
+  {% set is_featured = destination and destination.is_featured %}
+  <form method="post" action="{{ url_for('admin_feature_destination') }}"
+        {% if not country %}data-feature-status-url="{{ url_for('admin_feature_status') }}"{% endif %}>
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <input type="hidden" name="city" value="{{ city }}">
-    {% if country %}
     <input type="hidden" name="country" value="{{ country }}">
-    {% else %}
-    <label for="feature-country">Country</label>
-    <input id="feature-country" name="country" maxlength="120" required>
-    {% endif %}
-    <button type="submit" class="btn" name="action" value="feature">Feature {{ city }}</button>
+    <input type="hidden" name="destination_id" value="{{ destination.id if is_featured else '' }}">
+    <input type="hidden" name="return_to" value="city">
+    <button type="submit" class="btn {{ 'remove' if is_featured else 'save' }}"
+            name="action" value="{{ 'unfeature' if is_featured else 'feature' }}"{% if not country %} disabled{% endif %}>
+      {{ "Remove from featured" if is_featured else "Feature this destination" }}
+    </button>
   </form>
   {% endif %}
-</section>
-{% endif %}
+</header>
 <section id="forecast">
   <h2>Weather forecast</h2>
   <div id="forecast-data" aria-live="polite" aria-atomic="true">

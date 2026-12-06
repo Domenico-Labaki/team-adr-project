@@ -4,39 +4,47 @@
 <h1>Browse destinations</h1>
 <p class="hint">Pick a country, then a city. We'll bring the weather, the map and places worth seeing.</p>
 <section id="featured">
-    <h2>Featured</h2>
-    <div id="featured-grid" class="featured-grid">
+    <div class="page-intro">
+        <h2 id="featured-heading">Featured</h2>
+        {% if featured_destinations|length > 1 %}
+            <div class="featured-navigation" role="group" aria-label="Featured destination controls" hidden>
+                <button type="button" class="btn" data-featured-step="-1" aria-label="Previous featured destination" aria-controls="featured-grid">Previous</button>
+                <button type="button" class="btn" data-featured-step="1" aria-label="Next featured destination" aria-controls="featured-grid">Next</button>
+            </div>
+        {% endif %}
+    </div>
+    {% set can_manage_featured = current_user and current_user.role == "admin" %}
+    <div id="featured-grid" class="featured-grid featured-grid--browse"
+         {% if featured_destinations|length > 1 %}tabindex="0" role="group" aria-labelledby="featured-heading"{% endif %}>
         {% for destination in featured_destinations %}
-            <a class="featured-card" href="{{ url_for('search',country=destination.country,city=destination.city) }}" data-city="{{destination.city}}" data-country="{{destination.country}}">
+            <article class="featured-card" data-city="{{ destination.city }}" data-country="{{ destination.country }}">
                 <div class="featured-image"></div>
-                <h3 class="featured-city">{{destination.city}}</h3>
-                <p class="featured-country">{{destination.country}}</p>
-                {% if destination.description %}
-                    <p class="featured-desc">{{destination.description}}</p>
-                {% endif %}
-                <p class="featured-credit"></p>
-            </a>
+                <div class="featured-content">
+                    <h3 class="featured-city">
+                        <a href="{{ url_for('search', country=destination.country, city=destination.city) }}">{{ destination.city }}</a>
+                    </h3>
+                    <p class="featured-country">{{ destination.country }}</p>
+                    {% if can_manage_featured %}
+                        <form method="post" action="{{ url_for('admin_feature_destination') }}" class="admin-form featured-controls">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                            <input type="hidden" name="destination_id" value="{{ destination.id }}">
+                            <label for="featured-description-{{ destination.id }}">Description</label>
+                            <textarea id="featured-description-{{ destination.id }}" name="description" maxlength="2000">{{ destination.description or "" }}</textarea>
+                            <div class="featured-control-buttons">
+                                <button type="submit" class="btn" name="action" value="description">Save description</button>
+                                <button type="submit" class="btn" name="action" value="unfeature">Unfeature {{ destination.city }}</button>
+                            </div>
+                        </form>
+                    {% elif destination.description %}
+                        <p class="featured-desc">{{ destination.description }}</p>
+                    {% endif %}
+                    <p class="featured-credit"></p>
+                </div>
+            </article>
         {% else %}
             <p class="hint">No featured destinations yet.</p>
         {% endfor %}
     </div>
-    {% if featured_destinations and current_user and current_user.role == "admin" %}
-        <details class="panel">
-            <summary>Manage featured destinations</summary>
-            {% for destination in featured_destinations %}
-                <form method="post" action="{{ url_for('admin_feature_destination') }}" class="admin-form">
-                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                    <input type="hidden" name="destination_id" value="{{ destination.id }}">
-                    <label for="featured-description-{{ destination.id }}">{{ destination.city }}, {{ destination.country }} description</label>
-                    <textarea id="featured-description-{{ destination.id }}" name="description" maxlength="2000">{{ destination.description or "" }}</textarea>
-                    <div>
-                        <button type="submit" class="btn" name="action" value="description">Save description</button>
-                        <button type="submit" class="btn" name="action" value="unfeature">Unfeature {{ destination.city }}</button>
-                    </div>
-                </form>
-            {% endfor %}
-        </details>
-    {% endif %}
 </section>
 <section>
     <h2>All countries</h2>

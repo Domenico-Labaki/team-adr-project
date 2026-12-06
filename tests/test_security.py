@@ -309,9 +309,10 @@ class SecurityTests(unittest.TestCase):
             patch.object(api_client, "resolve_destination", return_value=destination) as resolve,
         ):
             self.assertEqual(admin.get("/admin/destinations").status_code, 404)
-            self.assertNotIn("Feature Byblos", admin.get(place_page).text)
-            self.assertIn("Feature Byblos", admin.get(city_page).text)
-            self.assertNotIn("Feature Byblos", traveler.get(city_page).text)
+            self.assertNotIn("Feature this destination", admin.get(place_page).text)
+            self.assertIn("Feature this destination", admin.get(city_page).text)
+            self.assertNotIn("Feature this destination", traveler.get(city_page).text)
+            self.assertIn("data-feature-status-url", admin.get("/search?city=Byblos").text)
             self.assertEqual(traveler.post(feature_url, data={**fields, "csrf_token": traveler_csrf}).status_code, 403)
             self.assertEqual(admin.post(feature_url, data=fields).status_code, 400)
             resolve.assert_not_called()
@@ -331,8 +332,11 @@ class SecurityTests(unittest.TestCase):
             self.assertEqual(audit.request_id, UUID(result.headers["X-Request-ID"]))
             self.assertIsNone(db.session.scalar(db.select(Itinerary.id)))
         self.assertIn("Byblos", app.test_client().get("/").text)
-        self.assertIn("Manage featured destinations", admin.get(city_page).text)
-        self.assertNotIn("Unfeature Byblos", admin.get(city_page).text)
+        self.assertIn("Remove from featured", admin.get(city_page).text)
+        self.assertNotIn("Remove from featured", traveler.get(city_page).text)
+        status_query = {"city": "Byblos", "country": "LB"}
+        self.assertEqual(admin.get(feature_url, query_string=status_query).json, {"featured_id": destination_id})
+        self.assertEqual(traveler.get(feature_url, query_string=status_query).status_code, 403)
         self.assertIn("Unfeature Byblos", admin.get("/destinations").text)
         self.assertNotIn("Unfeature Byblos", traveler.get("/destinations").text)
         saved = admin.post(feature_url, data={
@@ -341,9 +345,13 @@ class SecurityTests(unittest.TestCase):
         })
         self.assertEqual((saved.status_code, saved.location), (303, "/destinations#featured"))
         self.assertIn("Explore the old port.", traveler.get("/destinations").text)
-        unfeatured = admin.post(feature_url, data={
-            "destination_id": destination_id, "action": "unfeature", "csrf_token": admin_csrf,
-        })
+        remove_fields = {"destination_id": destination_id, "action": "unfeature", "csrf_token": admin_csrf}
+        removed_on_city = admin.post(feature_url, data={**remove_fields, "return_to": "city"})
+        self.assertEqual((removed_on_city.status_code, removed_on_city.location), (303, city_page))
+        self.assertIn("Feature this destination", admin.get(city_page).text)
+        self.assertEqual(admin.get(feature_url, query_string=status_query).json, {"featured_id": None})
+        self.assertEqual(admin.post(feature_url, data=form).status_code, 303)
+        unfeatured = admin.post(feature_url, data=remove_fields)
         self.assertEqual((unfeatured.status_code, unfeatured.location), (303, "/destinations#featured"))
         self.assertNotIn("Byblos", app.test_client().get("/").text)
 

@@ -19,6 +19,7 @@
   <header class="nav">
     <a class="brand" href="{{ url_for('home') }}"><img src="{{ url_for('static', filename='images/logo.svg') }}" alt="Brom el ARD" width="150" height="40"></a>
     <nav aria-label="Main navigation">
+      <a href="{{ url_for('destinations_page') }}">Destinations</a>
       {% if current_user %}
         <a href="{{ url_for('advisor') }}">Trip advisor</a>
         <a href="{{ url_for('itinerary_list') }}">My trips</a>

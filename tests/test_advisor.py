@@ -12,7 +12,7 @@ from sqlalchemy.exc import IntegrityError
 
 import api_client
 from app import ADVISOR_PREVIEW_SALT, app, db, limiter
-from models import Destination, Itinerary, ItineraryCity, ItineraryCountry, ItineraryStop, User
+from models import Destination, Itinerary, ItineraryCity, ItineraryCountry, ItineraryStop, ItineraryStopLocation, User
 
 
 GEOCODE_RESULT = {
@@ -693,6 +693,147 @@ class AdvisorTests(unittest.TestCase):
             with self.subTest(payload=payload), patch.object(api_client.requests, "get", return_value=response(payload)):
                 with self.assertRaises(api_client.AdvisorProviderUnavailable):
                     api_client.resolve_destination("Beirut", "LB")
+
+    def test_advisor_message_fills_filters_and_saves_stops_across_cities(self):
+        owner, csrf = self.client_for(self.active)
+        traveler_message = "Two days for museums in Paris and Rome"
+        catalog = {"FR": "France", "IT": "Italy"}
+        proposed_filters = {
+            "cities": [{"country": "FR", "city": "Paris"}, {"country": "IT", "city": "Rome"}],
+            "day_count": 2, "interests": ["attractions"],
+            "reply": "This model string must never be displayed.",
+        }
+        model_filters = response({"candidates": [{
+            "finishReason": "STOP",
+            "content": {"parts": [{"text": json.dumps(proposed_filters)}]},
+        }]})
+
+        def resolve(name, code):
+            return [{
+                "geoapify_place_id": name, "city": name, "country": catalog[code], "country_code": code,
+                "latitude": 48.85 if code == "FR" else 41.9, "longitude": 2.35 if code == "FR" else 12.5,
+            }]
+
+        def places(lat, lon, *, interests):
+            return [{
+                "provider": "geoapify", "id": f"museum-{lat}", "name": "Museum", "type": "Attraction",
+                "lat": lat, "lon": lon,
+            }]
+
+        with (
+            patch.object(api_client, "trip_catalog", return_value=catalog),
+            patch.object(api_client, "trip_city_choices", side_effect=resolve),
+            patch.object(api_client, "search_places", side_effect=places),
+            patch.object(api_client.requests, "post", side_effect=[model_filters, generated([
+                {"day": 1, "stops": [{"candidate_ref": "p1"}]},
+                {"day": 2, "stops": [{"candidate_ref": "p2"}]},
+            ])]) as post,
+        ):
+            result = owner.post("/advisor", data={
+                "mode": "filters", "csrf_token": csrf, "traveler_message": traveler_message,
+                "traveler_history": json.dumps(["I like quiet mornings"]),
+            })
+            self.assertEqual(result.status_code, 200)
+            self.assertIn(traveler_message, result.text)
+            self.assertIn("Suggested itinerary for Paris, Rome", result.text)
+            self.assertIn("Paris · Attraction", result.text)
+            self.assertNotIn(proposed_filters["reply"], result.text)
+            self.assertIn('"countries": ["FR", "IT"]', result.text)
+            self.assertIn('placeholder="Any" value="2"', result.text)
+            self.assertNotIn('name="region"', result.text)
+            parse, plan = [
+                json.loads(call.kwargs["json"]["contents"][0]["parts"][0]["text"])
+                for call in post.call_args_list
+            ]
+            self.assertEqual(parse["earlier_messages"], ["I like quiet mornings"])
+            self.assertEqual(plan["travel_preferences"], ["I like quiet mornings", traveler_message])
+            self.assertEqual([item["destination"] for item in plan["candidates"]], ["Paris", "Rome"])
+
+        self.assert_no_saved_plans()
+        token = re.search(r'name="preview_token" value="([^"]+)"', result.text)[1]
+        saved = owner.post("/itineraries", data={
+            "intent": "advisor", "preview_token": token, "csrf_token": csrf,
+        })
+        self.assertEqual(saved.status_code, 303)
+        with app.app_context():
+            self.assertEqual(set(db.session.scalars(db.select(ItineraryCountry.code))), {"FR", "IT"})
+            self.assertEqual(db.session.scalar(db.select(db.func.count()).select_from(ItineraryCity)), 2)
+            locations = db.session.scalars(db.select(ItineraryStopLocation).order_by(ItineraryStopLocation.stop_id)).all()
+            self.assertEqual([db.session.get(Destination, location.destination_id).city for location in locations],
+                             ["Paris", "Rome"])
+
+    def test_advisor_can_send_filters_only_with_optional_days_and_interests(self):
+        owner, csrf = self.client_for(self.active)
+        destination = self.draft_preview()["destination"]
+        places = [{"provider": "geoapify", "id": "museum-42", "name": "Museum",
+                   "type": "Attraction", "lat": 33.89, "lon": 35.5}]
+        form = {"mode": "filters", "csrf_token": csrf, "countries": "LB",
+                "cities": json.dumps(["LB", "Beirut"])}
+        with (
+            patch.object(api_client, "trip_catalog", return_value={"LB": "Lebanon"}),
+            patch.object(api_client, "trip_city_choices", return_value=[destination]),
+            patch.object(api_client, "search_places", return_value=places),
+            patch.object(api_client, "interpret_advisor_filters") as interpret,
+            patch.object(api_client, "generate_advisor_suggestion", return_value={
+                "days": [{"day": 1, "stops": [{"candidate_ref": "p1"}]}],
+            }) as generate,
+        ):
+            result = owner.post("/advisor", data=form)
+            self.assertEqual(result.status_code, 200)
+            self.assertIn("Suggested itinerary for Beirut", result.text)
+            interpret.assert_not_called()
+            self.assertEqual(generate.call_args.args[1:3], (1, []))
+            mismatch = owner.post("/advisor", data={**form, "countries": "FR"})
+            self.assertEqual(mismatch.status_code, 400)
+            generate.assert_called_once()
+
+    def test_advisor_skips_an_unmatched_city_and_previews_remaining_stops(self):
+        owner, csrf = self.client_for(self.active)
+        beirut = self.draft_preview()["destination"]
+        places = [
+            {"provider": "geoapify", "id": place_id, "name": name,
+             "type": "Attraction", "lat": 33.89, "lon": 35.5}
+            for place_id, name in (("museum-42", "Museum"), ("garden-42", "Garden"))
+        ]
+
+        def resolve(name, _code):
+            if name == "Unmatched":
+                raise api_client.DestinationNotFound
+            return [beirut]
+
+        def generate(_destination, days, _interests, candidates, **_options):
+            return {"days": [
+                {"day": day, "stops": [{"candidate_ref": ref}]}
+                for day, ref in enumerate(list(candidates)[:days], start=1)
+            ]}
+
+        form = {
+            "mode": "filters", "csrf_token": csrf, "countries": ["IT", "LB"], "day_count": "2",
+            "cities": [json.dumps(["IT", "Unmatched"]), json.dumps(["LB", "Beirut"])],
+        }
+        with (
+            patch.object(api_client, "trip_catalog", return_value={"IT": "Italy", "LB": "Lebanon"}),
+            patch.object(api_client, "trip_city_choices", side_effect=resolve),
+            patch.object(api_client, "destination_suggestions", return_value=([], None)),
+            patch.object(api_client, "search_places", side_effect=[places, places[:1]]),
+            patch.object(api_client, "generate_advisor_suggestion", side_effect=generate),
+        ):
+            full = owner.post("/advisor", data=form)
+            partial = owner.post("/advisor", data=form)
+
+        self.assertEqual(full.status_code, 200)
+        self.assertIn("Couldn’t find Unmatched, Italy.", full.text)
+        self.assertIn("Suggested itinerary for Beirut", full.text)
+        self.assertIn("<h3>Day 2</h3>", full.text)
+        self.assertEqual(partial.status_code, 200)
+        self.assertIn("The preview covers 1 of the requested days", partial.text)
+        self.assertIn("Suggested itinerary for Beirut", partial.text)
+        self.assertNotIn("<h3>Day 2</h3>", partial.text)
+        token = re.search(r'name="preview_token" value="([^"]+)"', partial.text)[1]
+        with app.app_context():
+            saved_plan = URLSafeTimedSerializer(app.secret_key, salt=ADVISOR_PREVIEW_SALT).loads(token)
+            self.assertEqual(saved_plan["countries"], {"LB": "Lebanon"})
+            self.assertEqual([stop["place_id"] for stop in saved_plan["stops"]], ["museum-42"])
 
     def test_invalid_model_outputs_offer_manual_planning(self):
         client, token = self.client_for(self.active)
