@@ -26,6 +26,10 @@ document.addEventListener("DOMContentLoaded", () => {
     markersLayer = L.layerGroup().addTo(map);
     routeLayer = L.layerGroup().addTo(map);
 
+    // JS is running: show the day switcher (hidden in the HTML so it never appears without JS)
+    const switcher = document.getElementById("day-switcher");
+    if (switcher) switcher.hidden = false;
+
     // Setup day buttons
     document.querySelectorAll('.day-btn').forEach(btn => {
         btn.addEventListener('click', function() {
@@ -53,10 +57,11 @@ window.showDay = function(day) {
     document.querySelectorAll('.day-btn').forEach(btn => btn.classList.remove('active'));
     const activeBtn = Array.from(document.querySelectorAll('.day-btn')).find(b => b.dataset.day == day);
     if (activeBtn) activeBtn.classList.add('active');
+    document.querySelectorAll('.day-btn').forEach(btn => btn.setAttribute('aria-pressed', btn === activeBtn ? 'true' : 'false'));
 
     // Hide all day cards, show the selected one
     document.querySelectorAll('.day-card').forEach(card => {
-        card.style.display = (card.dataset.day == day) ? 'block' : 'none';
+        card.hidden = card.dataset.day != day;
     });
 
     // Draw the map for this day
@@ -111,29 +116,26 @@ function drawMapForDay(day) {
 // --- 4. REORDERING CONTROLS ---
 window.moveStop = function(button, direction) {
     const row = button.closest('.stop-order-row');
-    
-    if (direction === 'up' && row.previousElementSibling) {
+    const day = row.dataset.day;
+    // Only swap with a neighbouring stop of the same day (never with the <legend> or another day)
+    const sameDay = (el) => el && el.classList.contains('stop-order-row') && el.dataset.day === day;
+
+    if (direction === 'up' && sameDay(row.previousElementSibling)) {
         row.parentNode.insertBefore(row, row.previousElementSibling);
-    } else if (direction === 'down' && row.nextElementSibling) {
+    } else if (direction === 'down' && sameDay(row.nextElementSibling)) {
         row.parentNode.insertBefore(row.nextElementSibling, row);
     }
-    
-    updatePositions(row.parentNode);
+
+    updatePositions(row.parentNode, day);
+    button.focus();
 };
 
-function updatePositions(container) {
-    // Find the day of the row we just moved
-    const currentDay = container.querySelector('.stop-order-row')?.dataset.day;
-    if (!currentDay) return;
-
-    // Loop through all rows and renumber the ones for the current day
-    const rows = Array.from(container.querySelectorAll('.stop-order-row'));
+function updatePositions(container, day) {
+    // Renumber this day's stops 1, 2, 3... in their new order (the form sends these values)
     let pos = 1;
-    rows.forEach(r => {
-        if (r.dataset.day === currentDay) {
+    container.querySelectorAll('.stop-order-row').forEach(r => {
+        if (r.dataset.day === day) {
             r.querySelector('.position-input').value = pos++;
-            // Also update the visual "Stop X" label
-            r.querySelector('.stop-ref').textContent = `Stop ${pos - 1}`;
         }
     });
 }

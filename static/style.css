@@ -523,7 +523,24 @@ button:disabled, .btn:disabled { opacity:.55; cursor:not-allowed; }
 .itinerary-layout { display:flex; flex-direction:column; gap:1.5rem; margin-top:1rem; }
 .container .itinerary-layout section { margin-top:0; }   /* the gap above does the spacing */
 .itinerary-stops .day-plans { margin:0; }
-.itinerary-map[hidden] { display:none; }
+.itinerary-map[hidden] { display:none; }
+/* B17 route map: Leaflet needs a real height, same frame as the other maps */
+.itinerary-map { height:340px; margin-bottom:1rem; border:1px solid var(--line); border-radius:12px; box-shadow:var(--shadow); }
+
+/* Day switcher: pill buttons, the selected day in navy (aria-pressed is set by itinerary.js) */
+.day-switcher { display:flex; flex-wrap:wrap; gap:.5rem; margin:0 0 1rem; }
+.day-switcher[hidden] { display:none; }
+.day-btn { background:#fff; color:var(--navy); border:1px solid var(--line); border-radius:999px;
+           padding:.4rem 1rem; font:inherit; font-weight:600; cursor:pointer; }
+.day-btn:hover { border-color:var(--navy); }
+.day-btn.active, .day-btn[aria-pressed="true"] { background:var(--navy); border-color:var(--navy); color:#fff; }
+.day-btn:focus-visible { outline:3px solid var(--blue); outline-offset:2px; }
+
+/* Up / down controls under each stop in the order editor */
+.stop-move { grid-column:1 / -1; display:flex; gap:.4rem; }
+.stop-move button { background:#fff; color:var(--navy); border:1px solid var(--line); border-radius:8px;
+                    padding:.2rem .7rem; font-size:1rem; line-height:1.2; cursor:pointer; }
+.stop-move button:hover { border-color:var(--navy); }
 .itinerary-actions { display:grid; grid-template-columns:repeat(auto-fill, minmax(min(100%, 280px), 1fr)); gap:1rem; align-items:start; }
 
 /* Status: a pill, apricot for draft and green for finalized */

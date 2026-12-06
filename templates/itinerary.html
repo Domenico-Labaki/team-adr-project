@@ -23,18 +23,18 @@
   </ul>
 {% endif %}
 
-<!-- DAY SWITCHER -->
-{% if stops %}
-<div id="day-switcher" class="controls" style="margin-bottom: 1rem;">
-    {% for day, day_stops in stops | groupby("day") %}
-        <button type="button" class="btn day-btn" data-day="{{ day }}">Day {{ day }}</button>
-    {% endfor %}
-</div>
-{% endif %}
-
 <div class="itinerary-layout">
     <section class="itinerary-stops" aria-labelledby="stops-title">
       <h2 id="stops-title">Stops</h2>
+
+      {% if stops %}
+      <!-- Day switcher: shown by itinerary.js; without JS every day stays visible -->
+      <div id="day-switcher" class="day-switcher" role="group" aria-label="Choose a day" hidden>
+        {% for day, day_stops in stops | groupby("day") %}
+          <button type="button" class="day-btn" data-day="{{ day }}">Day {{ day }}</button>
+        {% endfor %}
+      </div>
+      {% endif %}
       
       <!-- Map container (takes Ryan's data attributes + our lat/lon for Leaflet) -->
       <div id="itinerary-map" class="itinerary-map" 
@@ -45,12 +45,12 @@
       <div class="day-plans">
       {% for day, day_stops in stops | groupby("day") %}
         <!-- Day cards hide/show based on the switcher -->
-        <article class="day-card" data-day="{{ day }}" {% if not loop.first %}style="display:none;"{% endif %}>
+        <article class="day-card" data-day="{{ day }}">
           <h3>Day {{ day }}</h3>
           <ol class="stop-list">
             {% for stop in day_stops %}
               <li data-stop-id="{{ stop.id }}" data-provider="{{ stop.provider }}" data-place-id="{{ stop.place_id }}">
-                <span class="stop-name">Stop {{ stop.position }}</span>
+                <span class="stop-name" dir="auto">{{ stop_names.get(stop.id) or "Stop " ~ stop.position }}</span>
                 <a href="{{ url_for('place_page', provider=stop.provider, place_id=stop.place_id) }}">View details</a>
               </li>
             {% endfor %}
@@ -107,7 +107,7 @@
                 <!-- Stop controls with up/down arrows (uses Ryan's CSS grid) -->
                 <div class="stop-order-row" data-day="{{ stop.day }}">
                   <input type="hidden" name="stop_id" value="{{ stop.id }}">
-                  <span class="stop-ref">Stop {{ loop.index }}</span>
+                  <span class="stop-ref" dir="auto">{{ stop_names.get(stop.id) or "Stop " ~ loop.index }}</span>
 
                   <label for="day-{{ stop.id }}">Day</label>
                   <input type="number" id="day-{{ stop.id }}" name="day"
@@ -117,8 +117,10 @@
                   <input type="number" id="position-{{ stop.id }}" name="position"
                          min="1" required value="{{ stop.position }}" class="position-input">
 
-                  <button type="button" onclick="moveStop(this, 'up')">↑</button>
-                  <button type="button" onclick="moveStop(this, 'down')">↓</button>
+                  <div class="stop-move">
+                    <button type="button" onclick="moveStop(this, 'up')" aria-label="Move this stop up">↑</button>
+                    <button type="button" onclick="moveStop(this, 'down')" aria-label="Move this stop down">↓</button>
+                  </div>
                 </div>
               {% endfor %}
             </fieldset>
@@ -163,6 +165,7 @@
 </div>
 {% endblock %}
 {% block page_scripts %}
+<script id="api-config" type="application/json">{{ public_api_config | tojson }}</script>
 <script id="itinerary-data" type="application/json">
   {
     "stops": {{ resolved_stops | tojson }},

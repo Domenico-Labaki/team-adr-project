@@ -73,7 +73,7 @@ class PlaceProviderSchemaTests(unittest.TestCase):
         with client.session_transaction() as session:
             session["user_id"] = user_id
 
-        with patch("api_client.get_place") as get_place:
+        with patch("api_client.get_place", return_value=None) as get_place:
             page = client.get("/favorites")
             self.assertEqual(page.status_code, 200)
             self.assertIn(b"overpass", page.data)
@@ -90,4 +90,5 @@ class PlaceProviderSchemaTests(unittest.TestCase):
             self.assertEqual(result.status_code, 200)
             self.assertNotIn(b"way-42", result.data)
             self.assertIn(b"museum-42", result.data)
-            get_place.assert_not_called()
+            # Details are only looked up for providers that still have a details page.
+            self.assertNotIn("overpass", [c.kwargs.get("provider") for c in get_place.call_args_list])

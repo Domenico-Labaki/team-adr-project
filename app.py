@@ -730,8 +730,14 @@ def render_itinerary_detail(itinerary, *, errors=None, status=200):
         destination=db.session.get(Destination, itinerary.destination_id),
         stops=stops,
         resolved_stops=resolved_stops,
+        stop_names={s["stop_id"]: s["name"] for s in resolved_stops if s.get("name")},
         routes=routes,
         errors=errors or {},
+        # Public browser settings only (map tiles); itinerary.js imports config.js, which reads them.
+        public_api_config={
+            "geoapifyKey": app.config["GEOAPIFY_API_KEY"],
+            "geoapifyTileUrl": app.config["GEOAPIFY_TILE_URL"],
+        },
     ), status, {"Cache-Control": "private, no-store"}
 
 
@@ -1110,25 +1116,32 @@ def favorites():
         db.select(Favorite).filter_by(user_id=user.id).order_by(Favorite.created_at.desc())
     ).all()
     
-    # 2. Ask the API for the actual place details (name, photo, type)
+    # 2. Ask the API for the actual place details (name, type) when the provider still has them.
+    #    Every favorite stays in the list: if details can't be loaded, a plain card is shown
+    #    so the user can still remove it.
     full_favorites = []
     for fav in saved_favorites:
-        try:
-            place = api_client.get_place(provider=fav.provider, place_id=fav.place_id)
-            if place:
-                # Save the database ID so the "Remove" button still works
-                place['favorite_id'] = fav.id 
-                full_favorites.append(place)
-        except Exception as e:
-            app.logger.warning(f"Could not load favorite {fav.id}: {e}")
-            # Fallback if the API fails so the user can still delete it
+        place = None
+        if fav.provider in PLACE_DETAIL_PROVIDERS:
+            try:
+                place = api_client.get_place(provider=fav.provider, place_id=fav.place_id)
+            except (requests.RequestException, api_client.ProviderLookupUnavailable):
+                app.logger.warning("Could not load favorite %s", fav.id)
+        if isinstance(place, dict) and place.get("name"):
             full_favorites.append({
-                "name": "Saved place (details unavailable)",
+                "name": place["name"],
+                "type": place.get("type"),
                 "provider": fav.provider,
                 "id": fav.place_id,
                 "favorite_id": fav.id,
-                "photo": None,
-                "type": None
+            })
+        else:
+            full_favorites.append({
+                "name": f"Saved place ({fav.provider} · {fav.place_id})",
+                "type": None,
+                "provider": fav.provider,
+                "id": fav.place_id,
+                "favorite_id": fav.id,
             })
 
     return render_template(
