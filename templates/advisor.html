@@ -126,8 +126,7 @@
 {% block page_scripts %}
 <script id="advisor-config" type="application/json">
   {{ {"catalogUrl": url_for("trip_catalog"), "countries": filter_countries,
-      "cities": filter_cities, "historyKey": "advisor-messages-" ~ current_user.id,
-      "messageLimit": message_limit} | tojson }}
+      "cities": filter_cities} | tojson }}
 </script>
 <script type="module" src="{{ url_for('static', filename='js/advisor.js') }}"></script>
 {% endblock %}
