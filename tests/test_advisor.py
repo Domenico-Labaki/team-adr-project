@@ -344,6 +344,60 @@ class AdvisorTests(unittest.TestCase):
                     self.assertIn(message, result.text)
         self.assert_no_saved_plans()
 
+    def test_manual_itinerary_can_find_add_remove_and_finalize_stops(self):
+        owner, csrf = self.client_for(self.active)
+        other, other_csrf = self.client_for(self.second)
+        with (
+            patch.object(api_client.requests, "get", side_effect=geoapify_response),
+            patch.object(api_client, "get_walking_route", return_value=None) as route,
+        ):
+            saved = owner.post("/itineraries", data={
+                **FORM, "intent": "manual", "csrf_token": csrf,
+            })
+            self.assertEqual(saved.status_code, 303)
+            draft = saved.location
+            stops_url = f"{draft}/stops"
+
+            picker = owner.get(draft, query_string={"stop_category": "attractions"})
+            self.assertIn("No stops added yet.", picker.text)
+            self.assertIn('name="place_id" value="museum-42"', picker.text)
+            self.assertIn('name="place_id" value="garden-42"', picker.text)
+
+            add = {"action": "add", "place_id": "museum-42", "day": "1", "csrf_token": csrf}
+            self.assertEqual(other.post(stops_url, data={**add, "csrf_token": other_csrf}).status_code, 404)
+            self.assertEqual(owner.post(stops_url, data={**add, "csrf_token": "invalid"}).status_code, 400)
+            self.assertEqual(owner.post(stops_url, data=add).status_code, 303)
+            self.assertEqual(owner.post(stops_url, data=add).status_code, 303)
+            self.assertEqual(owner.post(stops_url, data={**add, "place_id": "garden-42"}).status_code, 303)
+            self.assertEqual(owner.get(draft).status_code, 200)
+            route.assert_called_once()
+
+            with app.app_context():
+                stops = db.session.scalars(db.select(ItineraryStop).order_by(ItineraryStop.position)).all()
+                self.assertEqual([(s.place_id, s.position) for s in stops], [("museum-42", 1), ("garden-42", 2)])
+                first_stop_id = stops[0].id
+            removed = owner.post(stops_url, data={
+                "action": "remove", "stop_id": first_stop_id, "csrf_token": csrf,
+            })
+            self.assertEqual(removed.status_code, 303)
+            with app.app_context():
+                remaining = db.session.scalars(db.select(ItineraryStop)).one()
+                self.assertEqual((remaining.place_id, remaining.day, remaining.position), ("garden-42", 1, 1))
+                remaining_id = str(remaining.id)
+            updated = owner.post(draft, data={
+                "title": "Beirut", "start_date": "2026-12-06", "end_date": "2026-12-07",
+                "stop_id": remaining_id, "day": "2", "position": "1", "csrf_token": csrf,
+            })
+            self.assertEqual(updated.status_code, 303)
+            self.assertEqual(owner.post(stops_url, data={**add, "day": "3"}).status_code, 400)
+            finalized = owner.post(f"{draft}/actions", data={"action": "finalize", "csrf_token": csrf})
+            self.assertEqual(finalized.status_code, 303)
+            self.assertNotIn("Add a stop", owner.get(draft).text)
+            self.assertEqual(owner.post(stops_url, data=add).status_code, 409)
+            self.assertEqual(owner.post(stops_url, data={
+                "action": "remove", "stop_id": remaining_id, "csrf_token": csrf,
+            }).status_code, 409)
+
     def test_stop_insert_failure_rolls_back_new_destination_and_draft(self):
         owner, csrf = self.client_for(self.active)
         serializer = URLSafeTimedSerializer(app.secret_key, salt=ADVISOR_PREVIEW_SALT)

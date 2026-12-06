@@ -88,7 +88,9 @@ function drawMapForDay(day) {
     dayStops.forEach(stop => {
         const latlng = [stop.lat, stop.lon];
         latlngs.push(latlng);
-        L.marker(latlng).addTo(markersLayer).bindPopup(stop.name);
+        const popup = document.createElement("span");
+        popup.textContent = stop.name;
+        L.marker(latlng).addTo(markersLayer).bindPopup(popup);
     });
 
     // 2. Draw Route

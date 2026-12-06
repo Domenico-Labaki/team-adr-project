@@ -27,6 +27,51 @@
     <section class="itinerary-stops" aria-labelledby="stops-title">
       <h2 id="stops-title">Stops</h2>
 
+      {% if itinerary.status == "draft" %}
+        <section class="panel stop-picker" aria-labelledby="add-stop-title">
+          <h3 id="add-stop-title">Add a stop</h3>
+          <form class="plan-form" method="get"
+                action="{{ url_for('itinerary_detail', itinerary_id=itinerary.id, _anchor='add-stop-title') }}">
+            <div class="field">
+              <label for="stop-category">Nearby places in {{ destination.city }}</label>
+              <select id="stop-category" name="stop_category">
+                {% for value, label in stop_categories.items() %}
+                  <option value="{{ value }}"{% if value == stop_category %} selected{% endif %}>{{ label }}</option>
+                {% endfor %}
+              </select>
+            </div>
+            <button type="submit" class="btn">Find places</button>
+          </form>
+          {% if nearby_stops %}
+            <form class="plan-form" method="post"
+                  action="{{ url_for('itinerary_change_stops', itinerary_id=itinerary.id, stop_category=stop_category) }}">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <fieldset>
+                <legend>Choose a place</legend>
+                <ul class="stop-list">
+                  {% for place in nearby_stops %}
+                    <li>
+                      <label>
+                        <input type="radio" name="place_id" value="{{ place.id }}" required>
+                        <span dir="auto">{{ place.name }}</span>
+                      </label>
+                      {% if place.address %}<span class="hint">{{ place.address }}</span>{% endif %}
+                    </li>
+                  {% endfor %}
+                </ul>
+              </fieldset>
+              <div class="field field-short">
+                <label for="add-stop-day">Day</label>
+                <input id="add-stop-day" name="day" type="number" min="1" max="{{ day_limit }}" value="1" required>
+              </div>
+              <button type="submit" name="action" value="add" class="btn">Add stop</button>
+            </form>
+          {% elif nearby_stops is not none %}
+            <p class="hint">No nearby places found in this category.</p>
+          {% endif %}
+        </section>
+      {% endif %}
+
       {% if stops %}
       <!-- Day switcher: shown by itinerary.js; without JS every day stays visible -->
       <div id="day-switcher" class="day-switcher" role="group" aria-label="Choose a day" hidden>
@@ -52,6 +97,14 @@
               <li data-stop-id="{{ stop.id }}" data-provider="{{ stop.provider }}" data-place-id="{{ stop.place_id }}">
                 <span class="stop-name" dir="auto">{{ stop_names.get(stop.id) or "Stop " ~ stop.position }}</span>
                 <a href="{{ url_for('place_page', provider=stop.provider, place_id=stop.place_id) }}">View details</a>
+                {% if itinerary.status == "draft" %}
+                  <form method="post" action="{{ url_for('itinerary_change_stops', itinerary_id=itinerary.id) }}">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <input type="hidden" name="stop_id" value="{{ stop.id }}">
+                    <button type="submit" name="action" value="remove" class="btn remove"
+                            aria-label="Remove {{ stop_names.get(stop.id) or 'stop ' ~ stop.position }}">Remove</button>
+                  </form>
+                {% endif %}
               </li>
             {% endfor %}
           </ol>

@@ -523,6 +523,11 @@ button:disabled, .btn:disabled { opacity:.55; cursor:not-allowed; }
 .itinerary-layout { display:flex; flex-direction:column; gap:1.5rem; margin-top:1rem; }
 .container .itinerary-layout section { margin-top:0; }   /* the gap above does the spacing */
 .itinerary-stops .day-plans { margin:0; }
+.container .itinerary-layout .stop-picker { margin:0 0 1rem; }
+.stop-picker h3 { margin-top:0; }
+.stop-picker .plan-form + .plan-form { margin-top:1rem; }
+.stop-picker .stop-list { list-style:none; padding:0; }
+.day-card .stop-list form { margin-top:.3rem; }
 .itinerary-map[hidden] { display:none; }
 /* B17 route map: Leaflet needs a real height, same frame as the other maps */
 .itinerary-map { height:340px; margin-bottom:1rem; border:1px solid var(--line); border-radius:12px; box-shadow:var(--shadow); }

@@ -693,8 +693,25 @@ def itinerary_stops(itinerary_id):
     ).all()
 
 
+def itinerary_day_limit(start_date, end_date):
+    return (end_date - start_date).days + 1 if start_date else 2**31 - 1
+
+
 def render_itinerary_detail(itinerary, *, errors=None, status=200):
     stops = itinerary_stops(itinerary.id)
+    destination = db.session.get(Destination, itinerary.destination_id)
+    stop_category = request.args.get("stop_category")
+    nearby_stops = None
+    if itinerary.status == "draft" and stop_category in ADVISOR_INTERESTS:
+        try:
+            nearby_stops = api_client.search_places(
+                float(destination.latitude), float(destination.longitude),
+                interests=(stop_category,),
+            )
+        except requests.RequestException:
+            errors = {**(errors or {}), "nearby": "Nearby places are temporarily unavailable. Try again."}
+            if status == 200:
+                status = 503
     
     # 1. Resolve coordinates for each stop
     resolved_stops = []
@@ -727,8 +744,12 @@ def render_itinerary_detail(itinerary, *, errors=None, status=200):
     return render_template(
         "itinerary.html",
         itinerary=itinerary,
-        destination=db.session.get(Destination, itinerary.destination_id),
+        destination=destination,
         stops=stops,
+        nearby_stops=nearby_stops,
+        stop_categories=ADVISOR_INTERESTS,
+        stop_category=stop_category,
+        day_limit=itinerary_day_limit(itinerary.start_date, itinerary.end_date),
         resolved_stops=resolved_stops,
         stop_names={s["stop_id"]: s["name"] for s in resolved_stops if s.get("name")},
         routes=routes,
@@ -755,9 +776,7 @@ def itinerary_detail(itinerary_id):
     if errors:
         return render_itinerary_detail(itinerary, errors=errors, status=400)
 
-    day_limit = 2**31 - 1
-    if fields["start_date"] is not None:
-        day_limit = (fields["end_date"] - fields["start_date"]).days + 1
+    day_limit = itinerary_day_limit(fields["start_date"], fields["end_date"])
 
     try:
         updated = db.session.execute(
@@ -807,6 +826,93 @@ def itinerary_detail(itinerary_id):
         db.session.rollback()
         raise
 
+    return redirect(url_for("itinerary_detail", itinerary_id=itinerary_id), code=303)
+
+
+@app.route("/itineraries/<int:itinerary_id>/stops", methods=["POST"])
+@login_required
+def itinerary_change_stops(itinerary_id):
+    itinerary = owned_or_404(Itinerary, itinerary_id)
+    if itinerary.status != "draft":
+        abort(409)
+
+    action = request.form.get("action")
+    if action == "add":
+        day = request.form.get("day", type=int)
+        place_id = request.form.get("place_id", "").strip()
+        if not place_id or day is None or not 1 <= day <= itinerary_day_limit(
+            itinerary.start_date, itinerary.end_date,
+        ):
+            return render_itinerary_detail(
+                itinerary, errors={"stop": "Choose a place and a valid itinerary day."}, status=400,
+            )
+        try:
+            reference = api_client.validate_favorite_reference(api_client.GEOAPIFY, place_id)
+        except api_client.ProviderLookupUnavailable:
+            return render_itinerary_detail(
+                itinerary, errors={"stop": "That place is temporarily unavailable. Try again."}, status=503,
+            )
+        if reference is None:
+            return render_itinerary_detail(
+                itinerary, errors={"stop": "That place could not be found. Choose another stop."}, status=400,
+            )
+        provider, place_id = reference
+    elif action == "remove":
+        stop_id = request.form.get("stop_id", type=int)
+    else:
+        abort(400)
+
+    try:
+        # Serialize with draft edits and finalization on PostgreSQL and SQLite.
+        draft = db.session.execute(
+            db.update(Itinerary)
+            .where(
+                Itinerary.id == itinerary_id,
+                Itinerary.user_id == get_current_user().id,
+                Itinerary.status == "draft",
+            )
+            .values(updated_at=db.func.now())
+            .returning(Itinerary.start_date, Itinerary.end_date)
+        ).one_or_none()
+        if draft is None:
+            db.session.rollback()
+            abort(409)
+
+        stops = itinerary_stops(itinerary_id)
+        if action == "add":
+            if day > itinerary_day_limit(draft.start_date, draft.end_date):
+                db.session.rollback()
+                return render_itinerary_detail(
+                    itinerary, errors={"stop": "Choose a day within the saved trip dates."}, status=400,
+                )
+            day_stops = [stop for stop in stops if stop.day == day]
+            if any((stop.provider, stop.place_id) == reference for stop in day_stops):
+                db.session.rollback()
+                flash("That place is already on this day.")
+                return redirect(url_for("itinerary_detail", itinerary_id=itinerary_id), code=303)
+            position = day_stops[-1].position + 1 if day_stops else 1
+            db.session.add(ItineraryStop(
+                itinerary_id=itinerary_id, provider=provider, place_id=place_id,
+                day=day, position=position,
+            ))
+        else:
+            selected = next((stop for stop in stops if stop.id == stop_id), None)
+            if selected is None:
+                db.session.rollback()
+                abort(404)
+            db.session.delete(selected)
+            db.session.flush()
+            for stop in stops:
+                if stop.day == selected.day and stop.position > selected.position:
+                    # Move in order so each destination slot is already free.
+                    stop.position -= 1
+                    db.session.flush()
+        db.session.commit()
+    except SQLAlchemyError:
+        db.session.rollback()
+        raise
+
+    flash("Stop added." if action == "add" else "Stop removed.")
     return redirect(url_for("itinerary_detail", itinerary_id=itinerary_id), code=303)
 
 
