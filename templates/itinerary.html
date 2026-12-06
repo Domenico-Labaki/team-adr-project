@@ -23,13 +23,29 @@
   </ul>
 {% endif %}
 
+<!-- DAY SWITCHER -->
+{% if stops %}
+<div id="day-switcher" class="controls" style="margin-bottom: 1rem;">
+    {% for day, day_stops in stops | groupby("day") %}
+        <button type="button" class="btn day-btn" data-day="{{ day }}">Day {{ day }}</button>
+    {% endfor %}
+</div>
+{% endif %}
+
 <div class="itinerary-layout">
     <section class="itinerary-stops" aria-labelledby="stops-title">
       <h2 id="stops-title">Stops</h2>
-      <div id="itinerary-map" class="itinerary-map" data-itinerary-id="{{ itinerary.id }}" hidden></div>
+      
+      <!-- Map container (takes Ryan's data attributes + our lat/lon for Leaflet) -->
+      <div id="itinerary-map" class="itinerary-map" 
+           data-itinerary-id="{{ itinerary.id }}" 
+           data-lat="{{ destination.latitude }}" 
+           data-lon="{{ destination.longitude }}" hidden></div>
+           
       <div class="day-plans">
       {% for day, day_stops in stops | groupby("day") %}
-        <article class="day-card">
+        <!-- Day cards hide/show based on the switcher -->
+        <article class="day-card" data-day="{{ day }}" {% if not loop.first %}style="display:none;"{% endif %}>
           <h3>Day {{ day }}</h3>
           <ol class="stop-list">
             {% for stop in day_stops %}
@@ -88,7 +104,8 @@
             <fieldset class="stop-order">
               <legend>Stop order</legend>
               {% for stop in stops %}
-                <div class="stop-order-row">
+                <!-- Stop controls with up/down arrows (uses Ryan's CSS grid) -->
+                <div class="stop-order-row" data-day="{{ stop.day }}">
                   <input type="hidden" name="stop_id" value="{{ stop.id }}">
                   <span class="stop-ref">Stop {{ loop.index }}</span>
 
@@ -98,7 +115,10 @@
 
                   <label for="position-{{ stop.id }}">Position</label>
                   <input type="number" id="position-{{ stop.id }}" name="position"
-                         min="1" required value="{{ stop.position }}">
+                         min="1" required value="{{ stop.position }}" class="position-input">
+
+                  <button type="button" onclick="moveStop(this, 'up')">↑</button>
+                  <button type="button" onclick="moveStop(this, 'down')">↓</button>
                 </div>
               {% endfor %}
             </fieldset>
@@ -107,7 +127,6 @@
           <button type="submit" class="btn">Save changes</button>
         </form>
       </section>
-
     {% endif %}
 
     <div class="itinerary-actions">
@@ -142,4 +161,13 @@
     </div>
 </div>
 </div>
+{% endblock %}
+{% block page_scripts %}
+<script id="itinerary-data" type="application/json">
+  {
+    "stops": {{ resolved_stops | tojson }},
+    "routes": {{ routes | tojson }}
+  }
+</script>
+<script type="module" src="{{ url_for('static', filename='js/itinerary.js') }}"></script>
 {% endblock %}

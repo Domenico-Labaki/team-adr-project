@@ -694,11 +694,43 @@ def itinerary_stops(itinerary_id):
 
 
 def render_itinerary_detail(itinerary, *, errors=None, status=200):
+    stops = itinerary_stops(itinerary.id)
+    
+    # 1. Resolve coordinates for each stop
+    resolved_stops = []
+    for stop in stops:
+        coords = api_client.get_place_coordinates(stop.provider, stop.place_id)
+        if coords:
+            resolved_stops.append({
+                "stop_id": stop.id,
+                "day": stop.day,
+                "position": stop.position,
+                "lat": coords["lat"],
+                "lon": coords["lon"],
+                "name": coords["name"] 
+            })
+
+    # 2. Request routes for each day (only if there are 2+ stops)
+    routes = {}
+    days = {stop.day for stop in stops}
+    for day in days:
+        # Ensure they are sorted by position before routing
+        day_coords = [
+            s for s in sorted(resolved_stops, key=lambda x: x["position"]) 
+            if s["day"] == day
+        ]
+        if len(day_coords) >= 2:
+            route_data = api_client.get_walking_route(day_coords)
+            if route_data:
+                routes[day] = route_data
+
     return render_template(
         "itinerary.html",
         itinerary=itinerary,
         destination=db.session.get(Destination, itinerary.destination_id),
-        stops=itinerary_stops(itinerary.id),
+        stops=stops,
+        resolved_stops=resolved_stops,
+        routes=routes,
         errors=errors or {},
     ), status, {"Cache-Control": "private, no-store"}
 

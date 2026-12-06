@@ -626,3 +626,55 @@ def generate_advisor_suggestion(destination, day_count, interests, candidates):
         return json.loads(text)
     except (KeyError, IndexError, AttributeError, TypeError, ValueError):
         raise InvalidAdvisorOutput from None
+
+def get_place_coordinates(provider, place_id):
+    """Fetch just the lat/lon for a place to build map routes."""
+    try:
+        # Reuse your existing provider adapter
+        place = get_place(provider, place_id)
+        if place and place.get("lat") and place.get("lon"):
+            return {"lat": place["lat"], "lon": place["lon"], "name": place["name"]}
+    except Exception:
+        # Fail quietly. If a stop can't be resolved, we just skip it on the map.
+        pass
+    return None
+
+def get_walking_route(coordinates):
+    """Get a walking route between a list of {lat, lon} dicts using Geoapify."""
+    if len(coordinates) < 2:
+        return None
+        
+    key = os.environ.get("GEOAPIFY_API_KEY", "").strip()
+    if not key:
+        return None
+
+    # Geoapify expects lon,lat separated by pipes
+    waypoints = "|".join(f"{c['lon']},{c['lat']}" for c in coordinates)
+    
+    try:
+        response = requests.get(
+            "https://api.geoapify.com/v1/routing",
+            params={
+                "waypoints": waypoints,
+                "mode": "walk",
+                "apiKey": key
+            },
+            timeout=5
+        )
+        response.raise_for_status()
+        data = response.json()
+        
+        features = data.get("features", [])
+        if not features:
+            return None
+            
+        properties = features[0].get("properties", {})
+        geometry = features[0].get("geometry", {})
+        
+        return {
+            "distance": properties.get("distance"), # meters
+            "duration": properties.get("time"),     # seconds
+            "geometry": geometry                    # GeoJSON LineString
+        }
+    except requests.RequestException:
+        return None
