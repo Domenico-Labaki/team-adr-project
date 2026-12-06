@@ -3,19 +3,44 @@
 {% block content %}
 <h1>Browse destinations</h1>
 <p class="hint">Pick a country, then a city. We'll bring the weather, the map and places worth seeing.</p>
-<section>
-    <h2>Featured</h2>
-    <div id="featured-grid" class="featured-grid">
+<section id="featured">
+    <div class="page-intro">
+        <h2 id="featured-heading">Featured</h2>
+        {% if featured_destinations|length > 1 %}
+            <div class="featured-navigation" role="group" aria-label="Featured destination controls" hidden>
+                <button type="button" class="btn" data-featured-step="-1" aria-label="Previous featured destination" aria-controls="featured-grid">Previous</button>
+                <button type="button" class="btn" data-featured-step="1" aria-label="Next featured destination" aria-controls="featured-grid">Next</button>
+            </div>
+        {% endif %}
+    </div>
+    {% set can_manage_featured = current_user and current_user.role == "admin" %}
+    <div id="featured-grid" class="featured-grid featured-grid--browse"
+         {% if featured_destinations|length > 1 %}tabindex="0" role="group" aria-labelledby="featured-heading"{% endif %}>
         {% for destination in featured_destinations %}
-            <a class="featured-card" href="{{ url_for('search',country=destination.country,city=destination.city) }}" data-city="{{destination.city}}" data-country="{{destination.country}}">
+            <article class="featured-card" data-city="{{ destination.city }}" data-country="{{ destination.country }}">
                 <div class="featured-image"></div>
-                <h3 class="featured-city">{{destination.city}}</h3>
-                <p class="featured-country">{{destination.country}}</p>
-                {% if destination.description %}
-                    <p class="featured-desc">{{destination.description}}</p>
-                {% endif %}
-                <p class="featured-credit"></p>
-            </a>
+                <div class="featured-content">
+                    <h3 class="featured-city">
+                        <a href="{{ url_for('search', country=destination.country, city=destination.city) }}">{{ destination.city }}</a>
+                    </h3>
+                    <p class="featured-country">{{ destination.country }}</p>
+                    {% if can_manage_featured %}
+                        <form method="post" action="{{ url_for('admin_feature_destination') }}" class="admin-form featured-controls">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                            <input type="hidden" name="destination_id" value="{{ destination.id }}">
+                            <label for="featured-description-{{ destination.id }}">Description</label>
+                            <textarea id="featured-description-{{ destination.id }}" name="description" maxlength="2000">{{ destination.description or "" }}</textarea>
+                            <div class="featured-control-buttons">
+                                <button type="submit" class="btn" name="action" value="description">Save description</button>
+                                <button type="submit" class="btn" name="action" value="unfeature">Unfeature {{ destination.city }}</button>
+                            </div>
+                        </form>
+                    {% elif destination.description %}
+                        <p class="featured-desc">{{ destination.description }}</p>
+                    {% endif %}
+                    <p class="featured-credit"></p>
+                </div>
+            </article>
         {% else %}
             <p class="hint">No featured destinations yet.</p>
         {% endfor %}
@@ -33,6 +58,8 @@
         </div>
         <div class="browse-panel">
             <h3 id="city-heading">Cities</h3>
+            <label for="city-filter">Filter cities</label>
+            <input type="search" id="city-filter" placeholder="e.g. Kyoto" disabled>
             <ul id="city-list" class="city-list">
                 <li class="hint">Select a country to see its cities.</li>
             </ul>
@@ -43,5 +70,6 @@
 {% endblock %}
 {% block page_scripts %}
   <script id="api-config" type="application/json">{{ public_api_config | tojson }}</script>
+  <script type="module" src="{{ url_for('static', filename='js/featured-destinations.js') }}"></script>
   <script type="module" src="{{ url_for('static', filename='js/destinations.js') }}"></script>
 {% endblock %}

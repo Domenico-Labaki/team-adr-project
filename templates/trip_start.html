@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% block title %}Plan a trip{% endblock %}
+{% block content %}
+<div class="itinerary-page">
+  <header class="page-intro">
+    <h1>Start a manual itinerary</h1>
+    <p class="hint">Choose the countries you’ll visit. You’ll pick cities and stops in the trip editor.</p>
+  </header>
+  {% if message %}<p class="notice" role="alert">{{ message }}</p>{% endif %}
+  {% if errors %}
+    <ul class="form-errors" role="alert">
+      {% for error in errors.values() %}<li>{{ error }}</li>{% endfor %}
+    </ul>
+  {% endif %}
+  <section class="panel trip-location-planner" id="trip-planner">
+    <form method="post" action="{{ url_for('itinerary_create') }}" data-country-setup>
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="intent" value="planner">
+      <div data-country-fields></div>
+      <h2>Which countries will you visit?</h2>
+      <div class="field">
+        <label for="trip-country-search">Search countries</label>
+        <input id="trip-country-search" type="search" data-country-search autocomplete="off">
+      </div>
+      <div class="trip-country-tabs" data-selected-countries role="group" aria-label="Selected countries"></div>
+      <p data-country-status class="hint" role="status"></p>
+      <button type="button" data-retry-countries hidden>Retry countries</button>
+      <div class="trip-country-options" data-country-results role="group" aria-label="Available countries"></div>
+      <button type="submit" class="btn" data-start-planning disabled>Start planning</button>
+    </form>
+    <noscript><p>Enable JavaScript to select countries in the manual planner.</p></noscript>
+  </section>
+</div>
+{% endblock %}
+{% block page_scripts %}
+<script id="trip-planner-config" type="application/json">
+  {{ {"catalogUrl": url_for("trip_catalog"),
+      "initialCountries": initial_countries} | tojson }}
+</script>
+<script type="module" src="{{ url_for('static', filename='js/trip-planner.js') }}"></script>
+{% endblock %}

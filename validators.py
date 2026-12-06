@@ -1,4 +1,5 @@
 """Server-side validation for application forms."""
+import json
 import re
 from datetime import date
 
@@ -60,6 +61,8 @@ ADVISOR_INTERESTS = {
 }
 ADVISOR_MAX_DAYS = 5
 ADVISOR_MAX_STOPS_PER_DAY = 4
+ADVISOR_MAX_CITIES = ADVISOR_MAX_DAYS * ADVISOR_MAX_STOPS_PER_DAY
+ADVISOR_MESSAGE_LIMIT = 1000
 
 
 def validate_destination_request(form):
@@ -90,6 +93,52 @@ def validate_advisor_request(form):
     if set(data["interests"]) - ADVISOR_INTERESTS.keys():
         errors["interests"] = "Choose interests from the list."
 
+    return errors, data
+
+
+def validate_advisor_filters(form):
+    data = {
+        "traveler_message": form.get("traveler_message", "").strip(),
+        "countries": list(dict.fromkeys(form.getlist("countries"))),
+        "cities": [],
+        "day_count": form.get("day_count", "").strip(),
+        "interests": list(dict.fromkeys(form.getlist("interests"))),
+        "history": [],
+    }
+    errors = {}
+    if len(data["traveler_message"]) > ADVISOR_MESSAGE_LIMIT:
+        errors["traveler_message"] = "Keep your message to 1,000 characters."
+        data["traveler_message"] = data["traveler_message"][:ADVISOR_MESSAGE_LIMIT]
+    if data["day_count"] and data["day_count"] not in {str(day) for day in range(1, ADVISOR_MAX_DAYS + 1)}:
+        errors["day_count"] = f"Choose between 1 and {ADVISOR_MAX_DAYS} days."
+    if set(data["interests"]) - ADVISOR_INTERESTS.keys():
+        errors["interests"] = "Choose interests from the list."
+    if len(data["countries"]) > ADVISOR_MAX_CITIES or any(
+        not re.fullmatch("[A-Z]{2}", code) for code in data["countries"]
+    ):
+        errors["countries"] = "Choose countries from the list that fit within your trip."
+
+    try:
+        cities = [json.loads(value) for value in form.getlist("cities")]
+        if len(cities) > ADVISOR_MAX_CITIES or any(
+            not isinstance(pair, list) or len(pair) != 2
+            or not all(isinstance(value, str) for value in pair)
+            or pair[0] not in data["countries"] or not 1 <= len(pair[1].strip()) <= 120
+            for pair in cities
+        ):
+            raise ValueError
+        data["cities"] = list(dict.fromkeys((code, name.strip()) for code, name in cities))
+    except ValueError:
+        errors["cities"] = "Choose cities from the selected countries."
+
+    history = form.get("traveler_history", "")
+    if data["traveler_message"] and history and len(history) <= 1400:
+        try:
+            parsed = json.loads(history)
+            if isinstance(parsed, list) and all(isinstance(item, str) for item in parsed):
+                data["history"] = parsed[-4:]
+        except ValueError:
+            pass
     return errors, data
 
 

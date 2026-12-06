@@ -137,6 +137,8 @@ async function getCityForecast(city, country) {
         throw new Error(`We couldn't find "${city}". Check the spelling and try again.`);
     }
 
+    updateFeatureButton(selectedLocation);
+
     const forecastParameters = new URLSearchParams();
     forecastParameters.set("latitude", selectedLocation.latitude);
     forecastParameters.set("longitude", selectedLocation.longitude);
@@ -161,6 +163,29 @@ async function getCityForecast(city, country) {
         currentWeather: forecastData.current,
         dailyForecast: forecastData.daily
     };
+}
+
+async function updateFeatureButton(location) {
+    const form = document.querySelector("[data-feature-status-url]");
+    if (!form || !/^[A-Z]{2}$/.test(location.country_code)) return;
+
+    const button = form.elements.action;
+    const params = new URLSearchParams({ city: location.name, country: location.country_code });
+    try {
+        const response = await fetch(`${form.dataset.featureStatusUrl}?${params}`);
+        if (!response.ok) throw new Error("Could not check featured status.");
+        const { featured_id: featuredId } = await response.json();
+        form.elements.city.value = location.name;
+        form.elements.country.value = location.country_code;
+        form.elements.destination_id.value = featuredId || "";
+        button.value = featuredId ? "unfeature" : "feature";
+        button.textContent = featuredId ? "Remove from featured" : "Feature this destination";
+        button.classList.toggle("remove", Boolean(featuredId));
+        button.classList.toggle("save", !featuredId);
+        button.disabled = false;
+    } catch {
+        button.title = "Could not check featured status. Reload to try again.";
+    }
 }
 
 // Finds a photo for the destination: Wikimedia first, then Unsplash, then a placeholder.

@@ -3,6 +3,8 @@ import { apiConfig } from "./modules/config.js";
 let map;
 let markersLayer;
 let routeLayer;
+let mapRevision = 0;
+const loadedDays = new Map();
 
 // --- 1. INITIALIZE THE MAP ---
 document.addEventListener("DOMContentLoaded", () => {
@@ -69,47 +71,56 @@ window.showDay = function(day) {
 };
 
 // --- 3. DRAWING THE MAP ---
-function drawMapForDay(day) {
+async function drawMapForDay(day) {
     if (!map) return;
+    const revision = ++mapRevision;
     markersLayer.clearLayers();
     routeLayer.clearLayers();
+    const mapBox = document.getElementById("itinerary-map");
+    const status = document.getElementById("itinerary-map-status");
+    status.textContent = "Loading stops and walking routes…";
 
-    // Read the JSON data block from the HTML
-    const dataEl = document.getElementById("itinerary-data");
-    if (!dataEl) return;
-    const data = JSON.parse(dataEl.textContent);
-
-    // Filter stops and routes for the current day
-    const dayStops = data.stops.filter(s => s.day == day);
-    const route = data.routes[day];
-
-    // 1. Draw Markers
-    const latlngs = [];
-    dayStops.forEach(stop => {
-        const latlng = [stop.lat, stop.lon];
-        latlngs.push(latlng);
-        L.marker(latlng).addTo(markersLayer).bindPopup(stop.name);
-    });
-
-    // 2. Draw Route
-    if (route && route.geometry) {
-        // The geometry comes back as GeoJSON from Geoapify, which Leaflet draws natively
-        L.geoJSON(route.geometry, {
-            style: { color: '#0E3B5C', weight: 4, opacity: 0.8 }
-        }).addTo(routeLayer);
-
-        // Optional: Log the distance/duration to the console
-        const km = (route.distance / 1000).toFixed(1);
-        const mins = Math.round(route.duration / 60);
-        console.log(`Day ${day} Route: ${km}km, ${mins} mins`); 
-    } else if (dayStops.length > 1) {
-        // Fallback: If routing fails, draw a straight dashed line
-        L.polyline(latlngs, { color: 'gray', dashArray: '5, 5' }).addTo(routeLayer);
+    let pending = loadedDays.get(day);
+    if (!pending) {
+        const url = mapBox.dataset.dayMapUrl.replace(/\/0\/map$/, `/${day}/map`);
+        pending = fetch(url).then((response) => {
+            if (!response.ok) throw new Error("Map unavailable");
+            return response.json();
+        }).catch((error) => {
+            loadedDays.delete(day);
+            throw error;
+        });
+        loadedDays.set(day, pending);
     }
 
-    // Fit map bounds to show everything
-    if (latlngs.length > 0) {
-        map.fitBounds(latlngs, { padding: [50, 50] });
+    try {
+        const { segments } = await pending;
+        if (revision !== mapRevision) return;
+        const points = [];
+        for (const { stops, route } of segments) {
+            const segmentPoints = stops.map((stop) => {
+                const popup = document.createElement("span");
+                popup.textContent = stop.name;
+                document.querySelectorAll(`[data-stop-name="${stop.stop_id}"]`).forEach((name) => {
+                    name.textContent = stop.name;
+                });
+                const position = [stop.lat, stop.lon];
+                L.marker(position).addTo(markersLayer).bindPopup(popup);
+                return position;
+            });
+            points.push(...segmentPoints);
+            if (route?.geometry) {
+                L.geoJSON(route.geometry, {
+                    style: { color: "#0E3B5C", weight: 4, opacity: 0.8 },
+                }).addTo(routeLayer);
+            } else if (segmentPoints.length > 1) {
+                L.polyline(segmentPoints, { color: "gray", dashArray: "5, 5" }).addTo(routeLayer);
+            }
+        }
+        if (points.length) map.fitBounds(points, { padding: [50, 50], maxZoom: 17 });
+        status.textContent = points.length ? "" : "Map locations are unavailable for these stops.";
+    } catch {
+        if (revision === mapRevision) status.textContent = "The map is unavailable. Select this day to retry.";
     }
 }
 

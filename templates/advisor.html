@@ -1,125 +1,133 @@
 {% extends "base.html" %}
 {% block title %}Trip advisor{% endblock %}
+{% block body_class %}advisor-layout{% endblock %}
 {% block content %}
 <div class="advisor-page">
-<header class="page-intro">
-  <h1>Trip advisor</h1>
-  <p class="hint">Tell us where you are going and what you like. We suggest stops for each day, and nothing is saved until you choose to save it.</p>
-</header>
+  <header class="advisor-heading">
+    <h1>Trip advisor</h1>
+    <a id="advisor-manual-link" href="{{ url_for('advisor', manual=1, country_code=filter_countries[0] if filter_countries else '') }}">Plan manually</a>
+  </header>
 
-{% if message %}
-  <p class="notice" role="alert">{{ message }}</p>
-{% endif %}
-
-{% if errors %}
-  <ul class="form-errors" role="alert">
-    {% for error in errors.values() %}<li>{{ error }}</li>{% endfor %}
-  </ul>
-{% endif %}
-
-<section class="panel" aria-labelledby="plan-form-title">
-  {% if manual %}
-    <h2 id="plan-form-title">Start a manual itinerary</h2>
-  {% else %}
-    <h2 id="plan-form-title">Your trip</h2>
-  {% endif %}
-
-  <form class="plan-form" method="post" action="{{ draft_action if manual and draft_action else url_for('advisor') }}">
+  <form id="advisor-form" method="post" action="{{ url_for('advisor') }}">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-    {% if manual and draft_action %}
-      <input type="hidden" name="intent" value="manual">
-    {% endif %}
+    <input type="hidden" name="mode" value="filters">
+    <input type="hidden" name="traveler_history" id="advisor-history-field">
+    <div id="advisor-filter-fields" hidden></div>
 
-    <div class="field-row">
-      <div class="field">
-        <label for="city">City</label>
-        <input id="city" name="city" value="{{ data.city }}" maxlength="120" required>
-      </div>
-
-      <div class="field field-short">
-        <label for="country-code">Country code</label>
-        <input id="country-code" name="country_code" value="{{ data.country_code }}"
-               placeholder="LB" maxlength="2" pattern="[A-Za-z]{2}" required>
-      </div>
-
-      <div class="field">
-        <label for="region">Region (optional)</label>
-        <input id="region" name="region" value="{{ data.region }}" maxlength="120">
-      </div>
-    </div>
-
-    {% if not manual %}
-      <div class="field field-short">
-        <label for="day-count">Days</label>
-        <input id="day-count" type="number" name="day_count"
-               min="1" max="{{ max_days }}" value="{{ data.day_count }}" required>
-      </div>
-
-      <fieldset class="interest-options">
-        <legend>Interests</legend>
-        {% for value, label in interests.items() %}
-          <label class="interest">
-            <input type="checkbox" name="interests" value="{{ value }}"
-                   {% if value in data.interests %}checked{% endif %}>
-            <span>{{ label }}</span>
-          </label>
-        {% endfor %}
+    <details class="panel advisor-filters" id="advisor-filters" open>
+      <summary>Filters</summary>
+      <fieldset class="advisor-filter-body" id="advisor-filter-controls" aria-label="Trip filters">
+        <div class="advisor-filter-row">
+          <div class="field">
+            <label for="advisor-country">Countries</label>
+            <select id="advisor-country" disabled><option value="">Choose a country</option></select>
+            <div id="advisor-selected-countries" class="advisor-selected" role="group" aria-label="Selected countries"></div>
+          </div>
+          <div class="field">
+            <label for="advisor-city">Cities</label>
+            <select id="advisor-city" disabled><option value="">Choose a country first</option></select>
+            <div id="advisor-selected-cities" class="advisor-selected" role="group" aria-label="Selected cities"></div>
+          </div>
+          <div class="field">
+            <label for="day-count">Days</label>
+            <input id="day-count" type="number" name="day_count" min="1" max="{{ max_days }}"
+                   placeholder="Any" value="{{ data.day_count }}">
+          </div>
+        </div>
+        <p id="advisor-filter-status" class="hint" role="status" hidden></p>
+        <button type="button" id="advisor-filter-retry" hidden>Retry loading choices</button>
+        <noscript><p class="hint">Enable JavaScript to select countries and cities from the catalog.</p></noscript>
+        <fieldset class="interest-options">
+          <legend>Interests</legend>
+          {% for value, label in interests.items() %}
+            <label class="interest">
+              <input type="checkbox" name="interests" value="{{ value }}"
+                     {% if value in data.interests %}checked{% endif %}>
+              <span>{{ label }}</span>
+            </label>
+          {% endfor %}
+        </fieldset>
       </fieldset>
-
-      <button type="submit" class="btn">Generate suggestion</button>
-    {% elif draft_action %}
-      <button type="submit" class="btn">Start draft</button>
-    {% else %}
-      <p class="hint">Draft saving will be available once the itinerary editor is connected.</p>
-      <a href="{{ url_for('advisor', city=data.city, country_code=data.country_code, region=data.region) }}">
-        Back to the advisor
-      </a>
-    {% endif %}
+    </details>
   </form>
 
-  {% if not manual %}
-    <p class="alt-action">
-      Prefer to choose your own stops?
-      <a href="{{ url_for('advisor', manual=1, city=data.city, country_code=data.country_code, region=data.region) }}">Plan manually</a>
-    </p>
-  {% endif %}
-</section>
+  <section class="panel advisor-chat" aria-label="Trip conversation">
+    <div class="advisor-thread" id="advisor-history" role="log" aria-label="Trip conversation">
+      {% if data.traveler_message %}
+        <p class="advisor-traveler-message" data-traveler-message dir="auto">{{ data.traveler_message }}</p>
+      {% endif %}
 
-{% if preview %}
-  <section class="advisor-preview" aria-labelledby="advisor-preview">
-    <h2 id="advisor-preview">Suggested itinerary for {{ destination.city }}</h2>
-    <p class="hint">Review the stops below. Refreshing or leaving this page does not save anything.</p>
+      <div data-advisor-result class="advisor-result"{% if not (preview or message or errors or location_notices) %} hidden{% endif %}>
+        {% if message %}
+          <p class="notice" role="alert">{{ message }}</p>
+        {% endif %}
+        {% for notice in location_notices %}
+          <p class="notice" role="status">{{ notice }}</p>
+        {% endfor %}
+        {% if errors %}
+          <ul class="form-errors" role="alert">
+            {% for error in errors.values() %}<li>{{ error }}</li>{% endfor %}
+          </ul>
+        {% endif %}
 
-    <div class="day-plans">
-      {% for day in preview %}
-        <article class="day-card">
-          <h3>Day {{ day.day }}</h3>
-          {% if day.stops %}
-            <ol class="stop-list">
-              {% for stop in day.stops %}
-                <li>
-                  <a href="{{ url_for('place_page', provider=stop.provider, place_id=stop.place_id) }}" dir="auto">{{ stop.name }}</a>
-                  {% if stop.category %}<span class="stop-category">{{ stop.category }}</span>{% endif %}
-                </li>
+        {% if preview %}
+          <section class="advisor-preview" aria-label="Suggested itinerary">
+            <h2>Suggested itinerary for {{ preview_cities | join(", ") if preview_cities else destination.city }}</h2>
+            <div class="day-plans advisor-day-plans" tabindex="0" role="region" aria-label="Itinerary days">
+              {% for day in preview %}
+                <article class="day-card">
+                  <h3>Day {{ day.day }}</h3>
+                  {% if day.stops %}
+                    <ol class="stop-list">
+                      {% for stop in day.stops %}
+                        <li>
+                          <a href="{{ url_for('place_page', provider=stop.provider, place_id=stop.place_id) }}" dir="auto">{{ stop.name }}</a>
+                          {% if stop.city or stop.category %}
+                            <span class="stop-category">{{ [stop.city | default(none), stop.category] | select | join(" · ") }}</span>
+                          {% endif %}
+                        </li>
+                      {% endfor %}
+                    </ol>
+                  {% else %}
+                    <p class="hint">No stops suggested for this day.</p>
+                  {% endif %}
+                </article>
               {% endfor %}
-            </ol>
-          {% else %}
-            <p class="hint">No stops suggested for this day.</p>
-          {% endif %}
-        </article>
-      {% endfor %}
+            </div>
+
+            {% if draft_action %}
+              <form class="save-draft" method="post" action="{{ draft_action }}">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <input type="hidden" name="intent" value="advisor">
+                <input type="hidden" name="preview_token" value="{{ preview_token }}">
+                <button type="submit" class="btn save">Save as draft</button>
+              </form>
+            {% endif %}
+          </section>
+        {% endif %}
+      </div>
     </div>
 
-    {% if draft_action %}
-      <form class="save-draft" method="post" action="{{ draft_action }}">
-        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-        <input type="hidden" name="intent" value="advisor">
-        <input type="hidden" name="preview_token" value="{{ preview_token }}">
-        <button type="submit" class="btn save">Save as draft</button>
-        <span class="hint">Not happy with it? Change your choices above and generate again.</span>
-      </form>
-    {% endif %}
+    <div class="advisor-composer">
+      <p id="advisor-submit-status" class="hint" role="status"></p>
+      <div class="advisor-message-row">
+        <textarea id="traveler-message" name="traveler_message" form="advisor-form" rows="1" enterkeyhint="send"
+                  maxlength="{{ message_limit }}" aria-label="Message the advisor"
+                  aria-describedby="advisor-keyboard-hint"
+                  placeholder="Describe your trip…">{{ data.traveler_message | default("") if errors or message else "" }}</textarea>
+        <button type="submit" class="btn" id="advisor-send" form="advisor-form">Send</button>
+      </div>
+      <span id="advisor-keyboard-hint" class="advisor-keyboard-hint">Enter to send. Shift+Enter for a new line.</span>
+    </div>
   </section>
-{% endif %}
 </div>
+{% endblock %}
+
+{% block page_scripts %}
+<script id="advisor-config" type="application/json">
+  {{ {"catalogUrl": url_for("trip_catalog"), "countries": filter_countries,
+      "cities": filter_cities, "historyKey": "advisor-messages-" ~ current_user.id,
+      "messageLimit": message_limit} | tojson }}
+</script>
+<script type="module" src="{{ url_for('static', filename='js/advisor.js') }}"></script>
 {% endblock %}

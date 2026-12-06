@@ -1,4 +1,4 @@
-"""The six database models in the Brom el ARD application."""
+"""Database models for the Brom el ARD application."""
 
 from flask_sqlalchemy import SQLAlchemy
 from sqlalchemy import MetaData, inspect
@@ -69,7 +69,7 @@ class Destination(Timestamps, db.Model):
 class Itinerary(Timestamps, db.Model):
     id = db.Column(db.Integer, primary_key=True)
     user_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False)
-    destination_id = db.Column(db.Integer, db.ForeignKey("destination.id"), nullable=False)
+    destination_id = db.Column(db.Integer, db.ForeignKey("destination.id"))
     title = db.Column(db.String(120), nullable=False)
     status = db.Column(db.String(16), nullable=False, server_default="draft")
     start_date = db.Column(db.Date)
@@ -100,6 +100,29 @@ class ItineraryStop(Timestamps, db.Model):
         db.CheckConstraint("day > 0 AND position > 0", name="itinerary_stop_positive_order"),
         db.UniqueConstraint("itinerary_id", "day", "position", name="itinerary_stop_slot"),
     )
+
+
+class ItineraryCountry(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    itinerary_id = db.Column(db.Integer, db.ForeignKey("itinerary.id", ondelete="CASCADE"), nullable=False)
+    code = db.Column(db.CHAR(2), nullable=False)
+    name = db.Column(db.String(120), nullable=False)
+    __table_args__ = (db.UniqueConstraint("itinerary_id", "code"),)
+
+
+class ItineraryCity(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    itinerary_id = db.Column(db.Integer, db.ForeignKey("itinerary.id", ondelete="CASCADE"), nullable=False)
+    destination_id = db.Column(db.Integer, db.ForeignKey("destination.id"), nullable=False)
+    __table_args__ = (db.UniqueConstraint("itinerary_id", "destination_id"),)
+
+
+class ItineraryStopLocation(db.Model):
+    stop_id = db.Column(db.Integer, db.ForeignKey("itinerary_stop.id", ondelete="CASCADE"), primary_key=True)
+    destination_id = db.Column(db.Integer, db.ForeignKey("destination.id"), nullable=False)
+    name = db.Column(db.Text, nullable=False)
+    latitude = db.Column(db.Float, nullable=False)
+    longitude = db.Column(db.Float, nullable=False)
 
 
 class AuditLog(db.Model):

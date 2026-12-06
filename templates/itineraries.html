@@ -4,7 +4,7 @@
 <div class="itinerary-page">
 <header class="page-intro">
   <h1>My trips</h1>
-  <a class="btn" href="{{ url_for('advisor') }}">Plan a new trip</a>
+  <a class="btn" href="{{ url_for('advisor', manual=1) }}">Plan a new trip</a>
 </header>
 
 {% if trips %}
@@ -12,7 +12,11 @@
     {% for itinerary, destination in trips %}
       <li class="trip-card">
         <h2><a href="{{ url_for('itinerary_detail', itinerary_id=itinerary.id) }}">{{ itinerary.title }}</a></h2>
-        <p>{{ destination.city }}, {{ destination.country }}</p>
+        {% if destination %}
+          <p>{{ destination.city }}, {{ destination.country }}</p>
+        {% else %}
+          <p>Choose your first city</p>
+        {% endif %}
         {% if itinerary.start_date and itinerary.end_date %}
           <p class="itinerary-dates">{{ itinerary.start_date }} to {{ itinerary.end_date }}</p>
         {% endif %}
@@ -21,7 +25,7 @@
     {% endfor %}
   </ul>
 {% else %}
-  <p class="hint">You have no trips yet. <a href="{{ url_for('advisor') }}">Ask the advisor</a> or plan one manually.</p>
+  <p class="hint">You have no trips yet. You can also <a href="{{ url_for('advisor') }}">ask the trip advisor</a>.</p>
 {% endif %}
 </div>
 {% endblock %}

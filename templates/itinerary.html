@@ -7,7 +7,7 @@
 <header class="itinerary-header">
   <h1>{{ itinerary.title }}</h1>
   <p class="itinerary-meta">
-    {{ destination.city }}, {{ destination.country }}
+    {{ planner.countries.values() | join(", ") }}
     {% if itinerary.start_date and itinerary.end_date %}
       <span class="itinerary-dates">{{ itinerary.start_date }} to {{ itinerary.end_date }}</span>
     {% endif %}
@@ -27,6 +27,59 @@
     <section class="itinerary-stops" aria-labelledby="stops-title">
       <h2 id="stops-title">Stops</h2>
 
+      {% if itinerary.status == "draft" %}
+        <section class="panel stop-picker trip-location-planner" id="trip-planner">
+          <div data-city-planning>
+            <div class="trip-picker-heading">
+              <h2>{{ "Plan by city" if destination else "Choose your first city" }}</h2>
+            </div>
+            <div class="trip-country-tabs" data-country-tabs role="group" aria-label="Trip countries"></div>
+            <div class="trip-saved-cities" data-saved-cities role="group" aria-label="Saved cities" hidden></div>
+            <div class="field">
+              <label for="trip-city-search" data-city-search-label>Find a city</label>
+              <input id="trip-city-search" type="search" maxlength="120" data-city-search autocomplete="off">
+            </div>
+            <p data-city-status role="status" class="hint"></p>
+            <button type="button" data-retry-cities hidden>Retry cities</button>
+            <ul class="trip-city-options" data-city-results aria-label="Available cities"></ul>
+            <div data-city-choices hidden>
+              <h3>Which city did you mean?</h3>
+              <ul class="trip-city-options" data-city-matches></ul>
+            </div>
+            <form method="post" action="{{ url_for('itinerary_add_city', itinerary_id=itinerary.id) }}" data-city-form hidden>
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <input type="hidden" name="city_token" value="">
+            </form>
+          </div>
+          <section aria-labelledby="add-stop-title" data-stop-picker hidden>
+            <h3 id="add-stop-title">Add a stop in <span data-stop-city></span></h3>
+            <form class="plan-form" method="post" action="{{ url_for('itinerary_change_stops', itinerary_id=itinerary.id) }}">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <input type="hidden" name="action" value="add">
+              <div class="field">
+                <label for="stop-category">Nearby places</label>
+                <select id="stop-category" data-stop-category>
+                  {% for value, label in stop_categories.items() %}
+                    <option value="{{ value }}">{{ label }}</option>
+                  {% endfor %}
+                </select>
+              </div>
+              <p data-stop-status class="hint" role="status"></p>
+              <button type="button" data-retry-stops hidden>Retry nearby places</button>
+              <fieldset data-stop-options hidden>
+                <legend>Choose a place</legend>
+                <ul class="stop-list" data-stop-results></ul>
+              </fieldset>
+              <div class="field field-short">
+                <label for="add-stop-day">Day</label>
+                <input id="add-stop-day" name="day" type="number" min="1" max="{{ day_limit }}" value="1" required>
+              </div>
+              <button type="submit" class="btn" data-add-stop disabled>Add stop</button>
+            </form>
+          </section>
+        </section>
+      {% endif %}
+
       {% if stops %}
       <!-- Day switcher: shown by itinerary.js; without JS every day stays visible -->
       <div id="day-switcher" class="day-switcher" role="group" aria-label="Choose a day" hidden>
@@ -36,11 +89,13 @@
       </div>
       {% endif %}
       
-      <!-- Map container (takes Ryan's data attributes + our lat/lon for Leaflet) -->
-      <div id="itinerary-map" class="itinerary-map" 
-           data-itinerary-id="{{ itinerary.id }}" 
-           data-lat="{{ destination.latitude }}" 
-           data-lon="{{ destination.longitude }}" hidden></div>
+      {% if destination %}
+        <p id="itinerary-map-status" class="hint" role="status"></p>
+        <div id="itinerary-map" class="itinerary-map"
+             data-day-map-url="{{ url_for('itinerary_day_map', itinerary_id=itinerary.id, day=0) }}"
+             data-lat="{{ destination.latitude }}"
+             data-lon="{{ destination.longitude }}" hidden></div>
+      {% endif %}
            
       <div class="day-plans">
       {% for day, day_stops in stops | groupby("day") %}
@@ -50,14 +105,23 @@
           <ol class="stop-list">
             {% for stop in day_stops %}
               <li data-stop-id="{{ stop.id }}" data-provider="{{ stop.provider }}" data-place-id="{{ stop.place_id }}">
-                <span class="stop-name" dir="auto">{{ stop_names.get(stop.id) or "Stop " ~ stop.position }}</span>
+                <span class="stop-name" data-stop-name="{{ stop.id }}" dir="auto">{{ stop_names.get(stop.id) or "Stop " ~ stop.position }}</span>
+                <span class="stop-category">{{ stop_cities[stop.id].city }}, {{ stop_cities[stop.id].country }}</span>
                 <a href="{{ url_for('place_page', provider=stop.provider, place_id=stop.place_id) }}">View details</a>
+                {% if itinerary.status == "draft" %}
+                  <form method="post" action="{{ url_for('itinerary_change_stops', itinerary_id=itinerary.id) }}">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <input type="hidden" name="stop_id" value="{{ stop.id }}">
+                    <button type="submit" name="action" value="remove" class="btn remove"
+                            aria-label="Remove {{ stop_names.get(stop.id) or 'stop ' ~ stop.position }}">Remove</button>
+                  </form>
+                {% endif %}
               </li>
             {% endfor %}
           </ol>
         </article>
       {% else %}
-        <p class="hint">No stops added yet.</p>
+        <p class="hint">{{ "No stops added yet." if destination else "Choose a city to add stops." }}</p>
       {% endfor %}
       </div>
     </section>
@@ -107,7 +171,7 @@
                 <!-- Stop controls with up/down arrows (uses Ryan's CSS grid) -->
                 <div class="stop-order-row" data-day="{{ stop.day }}">
                   <input type="hidden" name="stop_id" value="{{ stop.id }}">
-                  <span class="stop-ref" dir="auto">{{ stop_names.get(stop.id) or "Stop " ~ loop.index }}</span>
+                  <span class="stop-ref" data-stop-name="{{ stop.id }}" dir="auto">{{ stop_names.get(stop.id) or "Stop " ~ loop.index }}</span>
 
                   <label for="day-{{ stop.id }}">Day</label>
                   <input type="number" id="day-{{ stop.id }}" name="day"
@@ -135,12 +199,12 @@
     {% if itinerary.status == "draft" %}
       <section class="panel" aria-labelledby="finalize-title">
         <h2 id="finalize-title">Finalize</h2>
-        <p class="hint">A finalized itinerary can no longer be edited.</p>
+        <p class="hint">{{ "A finalized itinerary can no longer be edited." if destination else "Choose a city before finalizing your trip." }}</p>
         <form method="post"
               action="{{ url_for('itinerary_action', itinerary_id=itinerary.id) }}">
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
           <input type="hidden" name="action" value="finalize">
-          <button type="submit" class="btn save">Finalize itinerary</button>
+          <button type="submit" class="btn save"{% if not destination %} disabled{% endif %}>Finalize itinerary</button>
         </form>
       </section>
     {% endif %}
@@ -166,11 +230,12 @@
 {% endblock %}
 {% block page_scripts %}
 <script id="api-config" type="application/json">{{ public_api_config | tojson }}</script>
-<script id="itinerary-data" type="application/json">
-  {
-    "stops": {{ resolved_stops | tojson }},
-    "routes": {{ routes | tojson }}
-  }
+{% if itinerary.status == "draft" %}
+<script id="trip-planner-config" type="application/json">
+  {{ dict(planner, catalogUrl=url_for("trip_catalog"), resolveUrl=url_for("trip_resolve_city"),
+          nearbyUrl=url_for("itinerary_nearby", itinerary_id=itinerary.id)) | tojson }}
 </script>
+<script type="module" src="{{ url_for('static', filename='js/trip-planner.js') }}"></script>
+{% endif %}
 <script type="module" src="{{ url_for('static', filename='js/itinerary.js') }}"></script>
 {% endblock %}

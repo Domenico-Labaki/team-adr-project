@@ -1,17 +1,12 @@
-// Runs on the destinations page. It shows photos for the featured cards and
-// lets the user browse countries and their cities.
+// Lets visitors browse countries and their cities.
 
 import { apiConfig } from "./modules/config.js";
 
 const COUNTRIESNOW_API = apiConfig.countriesNowUrl;
-const WIKIMEDIA_API = apiConfig.wikimediaUrl;
-const UNSPLASH_API = apiConfig.unsplashUrl;
-const UNSPLASH_KEY = apiConfig.unsplashKey;
-
-const featuredGrid = document.getElementById("featured-grid");
 const countryFilter = document.getElementById("country-filter");
 const countryList = document.getElementById("country-list");
 const cityHeading = document.getElementById("city-heading");
+const cityFilter = document.getElementById("city-filter");
 const cityList = document.getElementById("city-list");
 const showMoreButton = document.getElementById("show-more");
 const statusBox = document.getElementById("browse-status");
@@ -23,19 +18,17 @@ let selectedCountry = "";  // name of the country the user clicked
 let shownCities = 0;       // how many cities of that country are on screen
 
 
-// Starts the page: featured photos first, then the country list.
+// Loads and displays the country list.
 async function BuildPage() {
-    if (!countryList || !countryFilter || !showMoreButton || !statusBox || !cityHeading || !cityList) {
+    if (!countryList || !countryFilter || !showMoreButton || !statusBox || !cityHeading || !cityFilter || !cityList) {
         return;
     }
     showMoreButton.hidden = true;
     try {
-        loadFeaturedPhotos().catch(error => {
-            console.error("Could not load featured photos:", error);
-        });
         await loadCountries();
         showCountries(countries);
         countryFilter.addEventListener("input", filterCountries);
+        cityFilter.addEventListener("input", resetCities);
         showMoreButton.addEventListener("click", showCities);
     } catch (error) {
         console.error("Error building destinations page:", error);
@@ -48,143 +41,6 @@ function setMessage(text) {
     statusBox.hidden = !text;
 }
 
-
-// ---------- Featured cards ----------
-
-// Adds a photo to every featured card.
-async function loadFeaturedPhotos() {
-    if (!featuredGrid) {
-        return;
-    }
-    const cards = featuredGrid.querySelectorAll(".featured-card");
-    for (const card of cards) {
-        const city = card.dataset.city;
-        const country = card.dataset.country;
-        const imageArea = card.querySelector(".featured-image");
-        const creditLine = card.querySelector(".featured-credit");
-        if (!city || !country || !imageArea || !creditLine) {
-            continue;
-        }
-        try {
-            const photo = await getCityImage(city, country);
-            if (!photo) {
-                continue;
-            }
-            const image = document.createElement("img");
-            image.src = photo.url;
-            image.alt = `Photo of ${city}, ${country}`;
-            image.loading = "lazy";
-            // Add the image to the card.
-            imageArea.appendChild(image);
-            // Create a clickable photo credit.
-            if (photo.creditUrl) {
-                const creditLink = document.createElement("a");
-                creditLink.href = photo.creditUrl;
-                creditLink.textContent = photo.creditText;
-                creditLink.target = "_blank";
-                creditLink.rel = "noopener noreferrer";
-                creditLine.replaceChildren(creditLink);
-            } else {
-                    creditLine.textContent = photo.creditText;
-                }
-        } catch (error) {
-            console.error(`Could not load photo for ${city}, ${country}:`, error);
-        }
-    }
-}
-
-// Finds a photo for one city: Wikimedia first, Unsplash second.
-async function getCityImage(city, country) {
-    const wikimediaImage = await getWikimediaImage(city, country);
-    if (wikimediaImage) {
-        return wikimediaImage;
-    }
-    const unsplashImage = await getUnsplashImage(city, country);
-    if (unsplashImage) {
-        return unsplashImage;
-    }
-    return null;
-}
-
-async function getWikimediaImage(city, country) {
-    const searchParameters = new URLSearchParams();
-    searchParameters.set("action", "query");
-    searchParameters.set("generator", "search");
-    searchParameters.set("gsrsearch", `${city} ${country} landmark attraction`.trim());
-    searchParameters.set("gsrlimit", "3");
-    searchParameters.set("prop", "pageimages");
-    searchParameters.set("pithumbsize", "600");
-    searchParameters.set("format", "json");
-    searchParameters.set("origin", "*");
-    try {
-        const response = await fetch(`${WIKIMEDIA_API}?${searchParameters}`);
-        if (!response.ok) {
-            return null;
-        }
-        const data = await response.json();
-        if (!data.query || !data.query.pages) {
-            return null;
-        }
-        for (const pageId in data.query.pages) {
-            const page = data.query.pages[pageId];
-            if (page.thumbnail && page.thumbnail.source) {
-                return {
-                    url: page.thumbnail.source,
-                    creditText: "Photo: Wikipedia / Wikimedia Commons",
-                    creditUrl: ""
-                };
-            }
-        }
-    } catch (error) {
-        console.warn(`Could not load a Wikimedia photo for ${city}.`, error);
-    }
-    return null;
-}
-
-// Finds a city photo on Unsplash.
-async function getUnsplashImage(city, country) {
-    if (!UNSPLASH_KEY) {
-        return null;
-    }
-    try {
-        const url = new URL(UNSPLASH_API);
-        // Add the search parameters.
-        url.searchParams.set("query", `${city} ${country}`);
-        url.searchParams.set("per_page", "1");
-        url.searchParams.set("orientation", "landscape");
-        const response = await fetch(url, {
-            headers: {
-                "Authorization": `Client-ID ${UNSPLASH_KEY}`,
-                "Accept-Version": "v1"
-            }
-        });
-        if (!response.ok) {
-            throw new Error("Unsplash request failed.");
-        }
-        const result = await response.json();
-        if (!result.results || result.results.length === 0) {
-            return null;
-        }
-        const photo = result.results[0];
-        const imageUrl = photo.urls?.regular;
-        const photographer = photo.user?.name;
-        const profileUrl = photo.user?.links?.html;
-        if (!imageUrl || !photographer || !profileUrl) {
-            return null;
-        }
-        const creditUrl = new URL(profileUrl);
-        creditUrl.searchParams.set("utm_source", "brom_el_ard");
-        creditUrl.searchParams.set("utm_medium", "referral");
-        return {
-            url: imageUrl,
-            creditText: `Photo by ${photographer} on Unsplash`,
-            creditUrl: creditUrl.toString()
-        };
-    } catch (error) {
-        console.error("Error fetching Unsplash image:", error);
-        return null;
-    }  
-}
 
 // ---------- Countries ----------
 
@@ -265,9 +121,10 @@ function filterCountries() {
 
 // Called when the user clicks a country.
 function chooseCountry(name) {
+    if (selectedCountry !== name) cityFilter.value = "";
     selectedCountry = name;
-    shownCities = 0;
     cityHeading.textContent = `Cities in ${name}`;
+    cityFilter.disabled = false;
     const countryButtons = countryList.querySelectorAll(".country-item");
     countryButtons.forEach(button => {
         // Remove the selected state from all buttons.
@@ -279,8 +136,17 @@ function chooseCountry(name) {
             button.setAttribute("aria-current", "true");
         }
     });
-    cityList.textContent = "";
+    resetCities();
+}
+
+function resetCities() {
+    shownCities = 0;
+    cityList.replaceChildren();
     showCities();
+}
+
+function normalizeCity(value) {
+    return value.trim().normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 }
 
 // Adds the next batch of cities as links to the search page.
@@ -289,9 +155,15 @@ function showCities() {
     if (!country) {
         return;
     }
-    const cities = country.cities;
+    const query = normalizeCity(cityFilter.value);
+    const cities = query
+        ? country.cities.filter(city => normalizeCity(city).includes(query))
+        : country.cities;
     if (cities.length === 0) {
-        cityList.textContent = "No cities listed for this country.";
+        const message = document.createElement("li");
+        message.className = "hint";
+        message.textContent = query ? "No matching cities." : "No cities listed for this country.";
+        cityList.replaceChildren(message);
         showMoreButton.hidden = true;
         return;
     }
