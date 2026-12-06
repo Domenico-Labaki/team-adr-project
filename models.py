@@ -1,4 +1,4 @@
-"""The six database models in the Brom el ARD application."""
+"""Database models for the Brom el ARD application."""
 
 from flask_sqlalchemy import SQLAlchemy
 from sqlalchemy import MetaData, inspect
@@ -102,6 +102,29 @@ class ItineraryStop(Timestamps, db.Model):
     )
 
 
+class ItineraryCountry(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    itinerary_id = db.Column(db.Integer, db.ForeignKey("itinerary.id", ondelete="CASCADE"), nullable=False)
+    code = db.Column(db.CHAR(2), nullable=False)
+    name = db.Column(db.String(120), nullable=False)
+    __table_args__ = (db.UniqueConstraint("itinerary_id", "code"),)
+
+
+class ItineraryCity(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    itinerary_id = db.Column(db.Integer, db.ForeignKey("itinerary.id", ondelete="CASCADE"), nullable=False)
+    destination_id = db.Column(db.Integer, db.ForeignKey("destination.id"), nullable=False)
+    __table_args__ = (db.UniqueConstraint("itinerary_id", "destination_id"),)
+
+
+class ItineraryStopLocation(db.Model):
+    stop_id = db.Column(db.Integer, db.ForeignKey("itinerary_stop.id", ondelete="CASCADE"), primary_key=True)
+    destination_id = db.Column(db.Integer, db.ForeignKey("destination.id"), nullable=False)
+    name = db.Column(db.Text, nullable=False)
+    latitude = db.Column(db.Float, nullable=False)
+    longitude = db.Column(db.Float, nullable=False)
+
+
 class AuditLog(db.Model):
     id = db.Column(db.BigInteger().with_variant(db.Integer(), "sqlite"), primary_key=True)
     admin_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False)
@@ -112,6 +135,23 @@ class AuditLog(db.Model):
     created_at = db.Column(
         db.DateTime(timezone=True), nullable=False, server_default=db.func.now()
     )
+
+
+def backfill_itinerary_locations():
+    """Give trips created by older releases their original city and country."""
+    with db.engine.begin() as connection:
+        connection.exec_driver_sql("""
+            INSERT INTO itinerary_country (itinerary_id, code, name)
+            SELECT itinerary.id, destination.country_code, destination.country
+            FROM itinerary JOIN destination ON destination.id = itinerary.destination_id
+            WHERE true
+            ON CONFLICT (itinerary_id, code) DO NOTHING
+        """)
+        connection.exec_driver_sql("""
+            INSERT INTO itinerary_city (itinerary_id, destination_id)
+            SELECT id, destination_id FROM itinerary WHERE true
+            ON CONFLICT (itinerary_id, destination_id) DO NOTHING
+        """)
 
 
 def upgrade_place_providers():

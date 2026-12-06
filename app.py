@@ -4,9 +4,11 @@ Brom el ARD -- a Flask web app.
 import json
 import logging
 import os
+import re
 from datetime import timedelta
 from functools import lru_cache, wraps
 from ipaddress import ip_address
+from itertools import groupby
 from uuid import uuid4
 
 import click
@@ -42,7 +44,11 @@ if get_load_dotenv():
     load_dotenv()
 
 import api_client
-from models import AuditLog, Destination, Favorite, Itinerary, ItineraryStop, User, db, upgrade_place_providers
+from models import (
+    AuditLog, Destination, Favorite, Itinerary, ItineraryCity, ItineraryCountry,
+    ItineraryStop, ItineraryStopLocation, User, backfill_itinerary_locations,
+    db, upgrade_place_providers,
+)
 from validators import (
     ADVISOR_INTERESTS,
     ADVISOR_MAX_DAYS,
@@ -227,8 +233,9 @@ with app.app_context():
 
 @app.cli.command("init-db")
 def init_db():
-    """Create the proposal's database tables."""
+    """Create missing tables and initialize existing trip locations."""
     db.create_all()
+    backfill_itinerary_locations()
     print("Database initialized.")
 
 
@@ -449,6 +456,9 @@ def render_advisor(
     data, *, errors=None, message=None, destination=None, preview=None,
     preview_token=None, manual=False, status=200,
 ):
+    if manual:
+        return render_trip_start(data=data, errors=errors, message=message, status=status)
+
     draft_action = (
         url_for("itinerary_create")
         if "itinerary_create" in app.view_functions
@@ -581,12 +591,12 @@ def load_advisor_preview(token, user_id):
     return preview
 
 
-def save_itinerary_draft(user_id, destination, stops):
+def save_destination(user_id, destination):
     insert = {
         "postgresql": postgresql_insert,
         "sqlite": sqlite_insert,
     }[db.engine.dialect.name]
-    destination_statement = insert(Destination.__table__).values(
+    statement = insert(Destination.__table__).values(
         geoapify_place_id=destination["geoapify_place_id"],
         country_code=destination["country_code"],
         country=destination["country"],
@@ -598,11 +608,15 @@ def save_itinerary_draft(user_id, destination, stops):
         created_by=user_id,
     ).on_conflict_do_nothing(index_elements=["geoapify_place_id"])
 
+    db.session.execute(statement)
+    return db.session.scalars(
+        db.select(Destination).filter_by(geoapify_place_id=destination["geoapify_place_id"])
+    ).one()
+
+
+def save_itinerary_draft(user_id, destination, stops, countries=None):
     try:
-        db.session.execute(destination_statement)
-        saved_destination = db.session.execute(
-            db.select(Destination).filter_by(geoapify_place_id=destination["geoapify_place_id"])
-        ).scalar_one()
+        saved_destination = save_destination(user_id, destination)
         itinerary = Itinerary(
             user_id=user_id,
             destination_id=saved_destination.id,
@@ -612,6 +626,11 @@ def save_itinerary_draft(user_id, destination, stops):
         db.session.add(itinerary)
         db.session.flush()
         itinerary_id = itinerary.id
+        db.session.add(ItineraryCity(itinerary_id=itinerary_id, destination_id=saved_destination.id))
+        db.session.add_all([
+            ItineraryCountry(itinerary_id=itinerary_id, code=code, name=name)
+            for code, name in (countries or {saved_destination.country_code: saved_destination.country}).items()
+        ])
         db.session.add_all([
             ItineraryStop(
                 itinerary_id=itinerary_id,
@@ -628,6 +647,65 @@ def save_itinerary_draft(user_id, destination, stops):
         raise
 
     return itinerary_id
+
+
+def trip_token(salt):
+    return URLSafeTimedSerializer(app.secret_key, salt=salt)
+
+
+def read_trip_city(token):
+    try:
+        choice = trip_token("trip-city").loads(token or "", max_age=1800)
+    except BadData:
+        abort(400)
+    if choice["user_id"] != get_current_user().id:
+        abort(400)
+    return choice["destination"]
+
+
+def render_trip_start(*, data=None, countries=(), errors=None, message=None, status=200):
+    data = data or {}
+    return render_template(
+        "trip_start.html", initial_countries=list(countries) or [data.get("country_code", "").upper()],
+        errors=errors or {}, message=message,
+    ), status, {"Cache-Control": "private, no-store"}
+
+
+@app.get("/api/trip/catalog")
+@login_required
+def trip_catalog():
+    codes = request.args.getlist("country")
+    if any(not re.fullmatch("[A-Z]{2}", code) for code in codes):
+        abort(400)
+    try:
+        catalog = api_client.trip_catalog(codes)
+    except api_client.DestinationCatalogUnavailable:
+        return jsonify(error="The destination list is temporarily unavailable. Try again."), 503
+    return jsonify({("cities" if codes else "countries"): catalog}), 200, {"Cache-Control": "private, max-age=900"}
+
+
+@app.get("/api/trip/resolve")
+@login_required
+def trip_resolve_city():
+    city = request.args.get("city", "").strip()
+    country = request.args.get("country", "")
+    if not 1 <= len(city) <= 120 or not re.fullmatch("[A-Z]{2}", country):
+        abort(400)
+    try:
+        choices = api_client.trip_city_choices(city, country)
+    except api_client.DestinationNotFound:
+        return jsonify(error="No matching city was found in that country. Choose another city."), 404
+    except api_client.AdvisorProviderUnavailable:
+        return jsonify(error="City lookup is temporarily unavailable. Try again."), 503
+    return jsonify(choices=[
+        {
+            "city": choice["city"], "region": choice["region"], "country": choice["country"],
+            "token": trip_token("trip-city").dumps({
+                "user_id": get_current_user().id, "destination": choice,
+            }),
+        }
+        for choice in choices
+    ]), 200, {"Cache-Control": "private, no-store"}
 
 
 @app.route("/itineraries", methods=["GET"])
@@ -651,7 +729,21 @@ def itinerary_create():
     user_id = get_current_user().id
     intent = request.form.get("intent")
 
-    if intent == "advisor":
+    countries = None
+    if intent == "planner":
+        codes = list(dict.fromkeys(request.form.getlist("country")))
+        try:
+            catalog = api_client.trip_catalog([])
+        except api_client.DestinationCatalogUnavailable:
+            return render_trip_start(countries=codes, message="The destination list is temporarily unavailable.", status=503)
+        if not codes or any(code not in catalog for code in codes):
+            return render_trip_start(countries=codes, message="Choose a country from the list.", status=400)
+        destination = read_trip_city(request.form.get("city_token"))
+        if destination["country_code"] not in codes:
+            abort(400)
+        countries = {code: catalog[code] for code in codes}
+        stops = []
+    elif intent == "advisor":
         preview = load_advisor_preview(request.form.get("preview_token"), user_id)
         destination = preview["destination"]
         stops = preview["stops"]
@@ -682,7 +774,7 @@ def itinerary_create():
     else:
         abort(400)
 
-    itinerary_id = save_itinerary_draft(user_id, destination, stops)
+    itinerary_id = save_itinerary_draft(user_id, destination, stops, countries)
     return redirect(url_for("itinerary_detail", itinerary_id=itinerary_id), code=303)
 
 
@@ -697,69 +789,175 @@ def itinerary_day_limit(start_date, end_date):
     return (end_date - start_date).days + 1 if start_date else 2**31 - 1
 
 
+def itinerary_cities(itinerary):
+    cities = db.session.scalars(
+        db.select(Destination).join(ItineraryCity)
+        .where(ItineraryCity.itinerary_id == itinerary.id)
+        .order_by(ItineraryCity.id)
+    ).all()
+    if all(city.id != itinerary.destination_id for city in cities):
+        cities.insert(0, db.session.get(Destination, itinerary.destination_id))
+    return cities
+
+
+def itinerary_countries(itinerary, destination):
+    countries = db.session.scalars(
+        db.select(ItineraryCountry).filter_by(itinerary_id=itinerary.id)
+        .order_by(ItineraryCountry.id)
+    ).all()
+    return {country.code: country.name for country in countries} or {
+        destination.country_code: destination.country,
+    }
+
+
+def itinerary_stop_locations(itinerary_id, day=None):
+    statement = (
+        db.select(ItineraryStop, ItineraryStopLocation)
+        .outerjoin(ItineraryStopLocation)
+        .where(ItineraryStop.itinerary_id == itinerary_id)
+        .order_by(ItineraryStop.day, ItineraryStop.position)
+    )
+    if day is not None:
+        statement = statement.where(ItineraryStop.day == day)
+    return db.session.execute(statement).all()
+
+
 def render_itinerary_detail(itinerary, *, errors=None, status=200):
-    stops = itinerary_stops(itinerary.id)
-    destination = db.session.get(Destination, itinerary.destination_id)
-    stop_category = request.args.get("stop_category")
-    nearby_stops = None
-    if itinerary.status == "draft" and stop_category in ADVISOR_INTERESTS:
-        try:
-            nearby_stops = api_client.search_places(
-                float(destination.latitude), float(destination.longitude),
-                interests=(stop_category,),
-            )
-        except requests.RequestException:
-            errors = {**(errors or {}), "nearby": "Nearby places are temporarily unavailable. Try again."}
-            if status == 200:
-                status = 503
-    
-    # 1. Resolve coordinates for each stop
-    resolved_stops = []
-    for stop in stops:
-        coords = api_client.get_place_coordinates(stop.provider, stop.place_id)
-        if coords:
-            resolved_stops.append({
-                "stop_id": stop.id,
-                "day": stop.day,
-                "position": stop.position,
-                "lat": coords["lat"],
-                "lon": coords["lon"],
-                "name": coords["name"] 
-            })
-
-    # 2. Request routes for each day (only if there are 2+ stops)
-    routes = {}
-    days = {stop.day for stop in stops}
-    for day in days:
-        # Ensure they are sorted by position before routing
-        day_coords = [
-            s for s in sorted(resolved_stops, key=lambda x: x["position"]) 
-            if s["day"] == day
-        ]
-        if len(day_coords) >= 2:
-            route_data = api_client.get_walking_route(day_coords)
-            if route_data:
-                routes[day] = route_data
-
+    rows = itinerary_stop_locations(itinerary.id)
+    cities = itinerary_cities(itinerary)
+    by_id = {city.id: city for city in cities}
+    destination = by_id[itinerary.destination_id]
+    active_city = by_id.get(request.args.get("city_id", type=int), destination)
     return render_template(
         "itinerary.html",
         itinerary=itinerary,
         destination=destination,
-        stops=stops,
-        nearby_stops=nearby_stops,
+        stops=[stop for stop, _ in rows],
+        stop_names={stop.id: location.name for stop, location in rows if location},
+        stop_cities={
+            stop.id: by_id[location.destination_id] if location else destination
+            for stop, location in rows
+        },
         stop_categories=ADVISOR_INTERESTS,
-        stop_category=stop_category,
         day_limit=itinerary_day_limit(itinerary.start_date, itinerary.end_date),
-        resolved_stops=resolved_stops,
-        stop_names={s["stop_id"]: s["name"] for s in resolved_stops if s.get("name")},
-        routes=routes,
+        planner={
+            "countries": itinerary_countries(itinerary, destination),
+            "cities": [
+                {"id": city.id, "name": city.city, "country": city.country_code, "region": city.region}
+                for city in cities
+            ],
+            "activeCity": active_city.id,
+        },
         errors=errors or {},
-        # Public browser settings only (map tiles); itinerary.js imports config.js, which reads them.
         public_api_config={
             "geoapifyKey": app.config["GEOAPIFY_API_KEY"],
             "geoapifyTileUrl": app.config["GEOAPIFY_TILE_URL"],
         },
     ), status, {"Cache-Control": "private, no-store"}
+
+
+def lock_itinerary_draft(itinerary):
+    # Use the same row lock as draft edits and finalization on PostgreSQL and SQLite.
+    dates = db.session.execute(
+        db.update(Itinerary)
+        .where(
+            Itinerary.id == itinerary.id,
+            Itinerary.user_id == get_current_user().id,
+            Itinerary.status == "draft",
+        )
+        .values(updated_at=db.func.now())
+        .returning(Itinerary.start_date, Itinerary.end_date)
+    ).one_or_none()
+    if dates is None:
+        db.session.rollback()
+        abort(409)
+    return dates
+
+
+@app.post("/itineraries/<int:itinerary_id>/cities")
+@login_required
+def itinerary_add_city(itinerary_id):
+    itinerary = owned_or_404(Itinerary, itinerary_id)
+    if itinerary.status != "draft":
+        abort(409)
+    choice = read_trip_city(request.form.get("city_token"))
+    primary = db.session.get(Destination, itinerary.destination_id)
+    if choice["country_code"] not in itinerary_countries(itinerary, primary):
+        abort(400)
+
+    try:
+        lock_itinerary_draft(itinerary)
+        city = save_destination(get_current_user().id, choice)
+        if all(existing.id != city.id for existing in itinerary_cities(itinerary)):
+            db.session.add(ItineraryCity(itinerary_id=itinerary.id, destination_id=city.id))
+        city_id = city.id
+        db.session.commit()
+    except SQLAlchemyError:
+        db.session.rollback()
+        raise
+    return redirect(url_for("itinerary_detail", itinerary_id=itinerary.id, city_id=city_id), code=303)
+
+
+@app.get("/itineraries/<int:itinerary_id>/nearby")
+@login_required
+def itinerary_nearby(itinerary_id):
+    itinerary = owned_or_404(Itinerary, itinerary_id)
+    if itinerary.status != "draft":
+        abort(409)
+    city_id = request.args.get("city_id", type=int)
+    category = request.args.get("category", "attractions")
+    city = next((city for city in itinerary_cities(itinerary) if city.id == city_id), None)
+    if city is None or category not in ADVISOR_INTERESTS:
+        abort(400)
+    try:
+        places = api_client.cached_trip_lookup(
+            ("nearby", city.id, category), 0,
+            lambda: api_client.search_places(float(city.latitude), float(city.longitude), interests=(category,)),
+        )
+    except requests.RequestException:
+        return jsonify(error="Nearby places are temporarily unavailable. Try again."), 503
+    signer = trip_token("trip-stop")
+    return jsonify(places=[
+        {
+            "name": place["name"], "address": place["address"],
+            "token": signer.dumps({
+                "itinerary_id": itinerary.id, "destination_id": city.id,
+                "place_id": place["id"], "name": place["name"],
+                "latitude": place["lat"], "longitude": place["lon"],
+            }),
+        }
+        for place in places
+    ]), 200, {"Cache-Control": "private, no-store"}
+
+
+@app.get("/itineraries/<int:itinerary_id>/days/<int:day>/map")
+@login_required
+def itinerary_day_map(itinerary_id, day):
+    itinerary = owned_or_404(Itinerary, itinerary_id)
+    if not 1 <= day <= itinerary_day_limit(itinerary.start_date, itinerary.end_date):
+        abort(404)
+    rows = itinerary_stop_locations(itinerary.id, day)
+    segments = []
+    for _, group in groupby(rows, key=lambda row: row[1].destination_id if row[1] else itinerary.destination_id):
+        points = []
+        for stop, location in group:
+            if location:
+                coords = {"name": location.name, "lat": location.latitude, "lon": location.longitude}
+            else:
+                coords = api_client.cached_trip_lookup(
+                    ("stop", stop.provider, stop.place_id), api_client.NEARBY_TTL,
+                    lambda: api_client.get_place_coordinates(stop.provider, stop.place_id),
+                )
+            if coords:
+                points.append({**coords, "stop_id": stop.id})
+        if not points:
+            continue
+        route = None
+        if len(points) > 1:
+            key = ("route", tuple((point["lat"], point["lon"]) for point in points))
+            route = api_client.cached_trip_lookup(key, api_client.NEARBY_TTL, lambda: api_client.get_walking_route(points))
+        segments.append({"stops": points, "route": route})
+    return jsonify(segments=segments), 200, {"Cache-Control": "private, no-store"}
 
 
 @app.route("/itineraries/<int:itinerary_id>", methods=["GET", "POST"])
@@ -839,45 +1037,48 @@ def itinerary_change_stops(itinerary_id):
     action = request.form.get("action")
     if action == "add":
         day = request.form.get("day", type=int)
-        place_id = request.form.get("place_id", "").strip()
-        if not place_id or day is None or not 1 <= day <= itinerary_day_limit(
+        if day is None or not 1 <= day <= itinerary_day_limit(
             itinerary.start_date, itinerary.end_date,
         ):
             return render_itinerary_detail(
                 itinerary, errors={"stop": "Choose a place and a valid itinerary day."}, status=400,
             )
-        try:
-            reference = api_client.validate_favorite_reference(api_client.GEOAPIFY, place_id)
-        except api_client.ProviderLookupUnavailable:
-            return render_itinerary_detail(
-                itinerary, errors={"stop": "That place is temporarily unavailable. Try again."}, status=503,
-            )
-        if reference is None:
-            return render_itinerary_detail(
-                itinerary, errors={"stop": "That place could not be found. Choose another stop."}, status=400,
-            )
-        provider, place_id = reference
+        token = request.form.get("place_token")
+        if token:
+            try:
+                place = trip_token("trip-stop").loads(token, max_age=1800)
+            except BadData:
+                return render_itinerary_detail(
+                    itinerary, errors={"stop": "Refresh nearby places and choose the stop again."}, status=400,
+                )
+            if place["itinerary_id"] != itinerary.id:
+                abort(400)
+        else:
+            # Accept a form opened in the previous single-city editor.
+            place_id = request.form.get("place_id", "").strip()
+            if not place_id:
+                abort(400)
+            try:
+                old_place = api_client.get_place(api_client.GEOAPIFY, place_id)
+            except requests.RequestException:
+                return render_itinerary_detail(
+                    itinerary, errors={"stop": "That place is temporarily unavailable. Try again."}, status=503,
+                )
+            if old_place is None:
+                abort(400)
+            place = {
+                "place_id": old_place["id"], "name": old_place["name"],
+                "latitude": old_place["lat"], "longitude": old_place["lon"],
+                "destination_id": itinerary.destination_id,
+            }
+        reference = (api_client.GEOAPIFY, place["place_id"])
     elif action == "remove":
         stop_id = request.form.get("stop_id", type=int)
     else:
         abort(400)
 
     try:
-        # Serialize with draft edits and finalization on PostgreSQL and SQLite.
-        draft = db.session.execute(
-            db.update(Itinerary)
-            .where(
-                Itinerary.id == itinerary_id,
-                Itinerary.user_id == get_current_user().id,
-                Itinerary.status == "draft",
-            )
-            .values(updated_at=db.func.now())
-            .returning(Itinerary.start_date, Itinerary.end_date)
-        ).one_or_none()
-        if draft is None:
-            db.session.rollback()
-            abort(409)
-
+        draft = lock_itinerary_draft(itinerary)
         stops = itinerary_stops(itinerary_id)
         if action == "add":
             if day > itinerary_day_limit(draft.start_date, draft.end_date):
@@ -889,11 +1090,17 @@ def itinerary_change_stops(itinerary_id):
             if any((stop.provider, stop.place_id) == reference for stop in day_stops):
                 db.session.rollback()
                 flash("That place is already on this day.")
-                return redirect(url_for("itinerary_detail", itinerary_id=itinerary_id), code=303)
+                return redirect(url_for("itinerary_detail", itinerary_id=itinerary_id, city_id=place["destination_id"]), code=303)
             position = day_stops[-1].position + 1 if day_stops else 1
-            db.session.add(ItineraryStop(
-                itinerary_id=itinerary_id, provider=provider, place_id=place_id,
+            stop = ItineraryStop(
+                itinerary_id=itinerary_id, provider=reference[0], place_id=reference[1],
                 day=day, position=position,
+            )
+            db.session.add(stop)
+            db.session.flush()
+            db.session.add(ItineraryStopLocation(
+                stop_id=stop.id, destination_id=place["destination_id"], name=place["name"],
+                latitude=place["latitude"], longitude=place["longitude"],
             ))
         else:
             selected = next((stop for stop in stops if stop.id == stop_id), None)
@@ -913,7 +1120,8 @@ def itinerary_change_stops(itinerary_id):
         raise
 
     flash("Stop added." if action == "add" else "Stop removed.")
-    return redirect(url_for("itinerary_detail", itinerary_id=itinerary_id), code=303)
+    city_id = place["destination_id"] if action == "add" else request.args.get("city_id", type=int)
+    return redirect(url_for("itinerary_detail", itinerary_id=itinerary_id, city_id=city_id), code=303)
 
 
 @app.route("/itineraries/<int:itinerary_id>/actions", methods=["POST"])
