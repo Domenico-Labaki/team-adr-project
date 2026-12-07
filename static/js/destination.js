@@ -9,6 +9,7 @@ const forecastBox = document.getElementById("forecast-data");
 const GEOCODING_API = apiConfig.geocodingUrl;
 const FORECAST_API = apiConfig.forecastUrl;
 const WIKIMEDIA_API = apiConfig.wikimediaUrl;
+const COMMONS_API = "https://commons.wikimedia.org/w/api.php";
 
 const countryCodes = {
     us: "US",
@@ -191,30 +192,30 @@ async function updateFeatureButton(location) {
 // Finds a photo for the destination: Wikimedia first, then Unsplash, then a placeholder.
 // Returns an object with the image url and optional photographer credit.
 async function getCityImage(city, country) {
-    let searchText = `${city} ${country} landmark attraction`;
     const searchParameters = new URLSearchParams();
     searchParameters.set("action", "query");
     searchParameters.set("generator", "search");
-    searchParameters.set("gsrsearch", searchText);
+    searchParameters.set("gsrsearch", `${city} ${country} filetype:bitmap`);
+    searchParameters.set("gsrnamespace", "6");
     searchParameters.set("gsrlimit", "3");
-    searchParameters.set("prop", "pageimages");
-    searchParameters.set("pithumbsize", "800");
+    searchParameters.set("prop", "imageinfo");
+    searchParameters.set("iiprop", "url");
+    searchParameters.set("iiurlwidth", "800");
     searchParameters.set("format", "json");
     searchParameters.set("origin", "*");
 
     try {
-        const response = await fetch(`${WIKIMEDIA_API}?${searchParameters}`);
+        const response = await fetch(`${COMMONS_API}?${searchParameters}`);
         if (!response.ok) {
             throw new Error("Wikimedia request failed.");
         }
 
         const data = await response.json();
-        if (data.query && data.query.pages) {
-            const pages = data.query.pages;
-            for (const pageId in pages) {
-                if (pages[pageId].thumbnail && pages[pageId].thumbnail.source) {
-                    return { url: pages[pageId].thumbnail.source, credit: "", creditUrl: "" };
-                }
+        const pages = Object.values(data.query?.pages || {}).sort((a, b) => a.index - b.index);
+        for (const page of pages) {
+            const thumbnail = page.imageinfo?.[0]?.thumburl;
+            if (thumbnail && page.title.toLowerCase().includes(city.toLowerCase())) {
+                return { url: thumbnail, credit: "", creditUrl: "" };
             }
         }
     } catch (error) {
