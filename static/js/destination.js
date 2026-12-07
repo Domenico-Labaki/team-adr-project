@@ -236,7 +236,7 @@ async function loadPlaces(latitude, longitude, city) {
             card.appendChild(placeholder);
             const photoContext = place.photo_context || place.city || city;
             const existingPhoto = place.photo ? { url: place.photo, creditText: place.photo_credit } : null;
-            const lookup = existingPhoto || getPlacePhoto(place.name, photoContext, "500", apiConfig.unsplashAvailable);
+            const lookup = existingPhoto || getPlacePhoto(place.name, photoContext, "500", apiConfig);
             Promise.resolve(lookup).then(photo => {
                 if (!photo) return;
                 const image = document.createElement("img");

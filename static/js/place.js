@@ -114,7 +114,7 @@ async function loadPlacePhoto() {
     const context = (photoBox.dataset.context || "").trim();
     if (!name) return;
 
-    const photo = await getPlacePhoto(name, context, "600", apiConfig.unsplashAvailable);
+    const photo = await getPlacePhoto(name, context, "600", apiConfig);
     if (photo) {
         renderPlacePhoto(photo, name);
     }

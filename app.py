@@ -1613,6 +1613,7 @@ def place_page(provider, place_id):
         public_api_config={
             "geoapifyKey": app.config["GEOAPIFY_API_KEY"],
             "geoapifyTileUrl": app.config["GEOAPIFY_TILE_URL"],
+            "wikimediaUrl": app.config["WIKIMEDIA_API_URL"],
             "unsplashAvailable": bool(app.config["UNSPLASH_ACCESS_KEY"]),
         },
     )
