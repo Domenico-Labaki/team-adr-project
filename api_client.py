@@ -29,7 +29,7 @@ MAX_STAY_NIGHTS = 30
 PLACE_DEFAULTS = {
     "provider": "", "id": "", "name": "", "type": "", "description": "",
     "details": "", "address": "", "hours": "", "phone": "", "website": "",
-    "photo": "", "photo_credit": "", "rating": None, "stars": None,
+    "photo": "", "photo_credit": "", "photo_context": "", "rating": None, "stars": None,
     "price": None, "url": "", "source": "", "lat": None, "lon": None,
 }
 
@@ -360,6 +360,10 @@ def _geoapify_place(feature, properties):
     details = [address] if isinstance(address, str) and address else []
     if isinstance(hours, str) and hours:
         details.append("Hours: " + hours)
+    photo_location = dict.fromkeys(
+        part.strip() for part in (properties.get("city"), properties.get("state"), properties.get("country"))
+        if isinstance(part, str) and part.strip()
+    )
 
     return _make_place(
         provider=GEOAPIFY, id=place_id, name=name.strip(), type=place_type,
@@ -368,6 +372,7 @@ def _geoapify_place(feature, properties):
         hours=hours if isinstance(hours, str) else "",
         phone=phone or "", website=_safe_url(properties.get("website")),
         photo=_safe_url(properties.get("image")),
+        photo_context=" ".join(photo_location),
         city=properties.get("city") or "", lat=lat, lon=lon, source="Geoapify",
         url=f"https://www.openstreetmap.org/?mlat={lat}&mlon={lon}#map=17/{lat}/{lon}",
     )

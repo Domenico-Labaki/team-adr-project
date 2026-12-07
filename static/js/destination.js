@@ -62,8 +62,7 @@ async function BuildPage() {
         loadPlaces(
             forecast.location.lat,
             forecast.location.lon,
-            forecast.location.city,
-            forecast.location.country
+            forecast.location.city
         );
         const image = await getCityImage(forecast.location.city, forecast.location.country);
         displayWeather(forecast, image);
@@ -205,7 +204,7 @@ async function getCityImage(city, country) {
 }
 
 // Requests nearby places and builds their cards.
-async function loadPlaces(latitude, longitude, city, country) {
+async function loadPlaces(latitude, longitude, city) {
     const placesBox = document.getElementById("places-list");
     if (!placesBox) return;
 
@@ -235,16 +234,20 @@ async function loadPlaces(latitude, longitude, city, country) {
             placeholder.className = "place-image-unavailable";
             placeholder.textContent = "Photo unavailable";
             card.appendChild(placeholder);
-            getPlacePhoto(place.name, `${city} ${country}`.trim(), "500", apiConfig.unsplashAvailable).then(photo => {
+            const photoContext = place.photo_context || place.city || city;
+            const existingPhoto = place.photo ? { url: place.photo, creditText: place.photo_credit } : null;
+            const lookup = existingPhoto || getPlacePhoto(place.name, photoContext, "500", apiConfig.unsplashAvailable);
+            Promise.resolve(lookup).then(photo => {
                 if (!photo) return;
                 const image = document.createElement("img");
                 image.className = "place-image";
                 image.alt = `Photo of ${place.name}`;
                 image.onload = () => {
                     placeholder.replaceWith(image);
-                    if (photo.credit && photo.creditUrl) {
+                    if (photo.creditText || photo.credit) {
                         const credit = document.createElement("p");
                         credit.className = "photo-credit";
+                        credit.textContent = photo.creditText || "";
                         setUnsplashCredit(credit, photo);
                         if (credit.hasChildNodes()) image.after(credit);
                     }
