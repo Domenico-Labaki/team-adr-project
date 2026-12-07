@@ -411,3 +411,16 @@ class SecurityTests(unittest.TestCase):
             ["Unsplash request failed: HTTPError"],
         )
         self.assertIsNone(logs.records[0].exc_info)
+
+    def test_unsplash_reports_exhausted_provider_quota(self):
+        upstream = requests.Response()
+        upstream.status_code = 403
+        upstream.headers["X-Ratelimit-Remaining"] = "0"
+
+        with (
+            patch.dict(app.config, {"UNSPLASH_ACCESS_KEY": "fixture-unsplash-key"}),
+            patch.object(requests, "get", return_value=upstream),
+        ):
+            response = app.test_client().get("/api/unsplash", query_string={"query": "quota fixture"})
+        self.assertEqual(response.status_code, 429)
+        self.assertEqual(response.json, {"error": "Unsplash rate limit reached."})

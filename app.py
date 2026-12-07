@@ -1551,6 +1551,12 @@ def unsplash_api():
     try:
         photo = fetch_unsplash_photo(query.lower())
     except (requests.RequestException, KeyError, ValueError) as error:
+        upstream = error.response if isinstance(error, requests.HTTPError) else None
+        if upstream is not None and (
+            upstream.status_code == 429
+            or (upstream.status_code == 403 and upstream.headers.get("X-Ratelimit-Remaining") == "0")
+        ):
+            return jsonify({"error": "Unsplash rate limit reached."}), 429
         app.logger.warning("Unsplash request failed: %s", type(error).__name__)
         return jsonify({"error": "Photos are temporarily unavailable."}), 502
 
