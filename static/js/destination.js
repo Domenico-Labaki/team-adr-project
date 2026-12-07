@@ -8,7 +8,6 @@ const forecastBox = document.getElementById("forecast-data");
 
 const GEOCODING_API = apiConfig.geocodingUrl;
 const FORECAST_API = apiConfig.forecastUrl;
-const WIKIMEDIA_API = apiConfig.wikimediaUrl;
 const COMMONS_API = "https://commons.wikimedia.org/w/api.php";
 
 const countryCodes = {
@@ -189,18 +188,16 @@ async function updateFeatureButton(location) {
     }
 }
 
-// Finds a photo for the destination: Wikimedia first, then Unsplash, then a placeholder.
-// Returns an object with the image url and optional photographer credit.
-async function getCityImage(city, country) {
+async function getCommonsImage(name, context, width) {
     const searchParameters = new URLSearchParams();
     searchParameters.set("action", "query");
     searchParameters.set("generator", "search");
-    searchParameters.set("gsrsearch", `${city} ${country} filetype:bitmap`);
+    searchParameters.set("gsrsearch", `${name} ${context} filetype:bitmap`);
     searchParameters.set("gsrnamespace", "6");
     searchParameters.set("gsrlimit", "3");
     searchParameters.set("prop", "imageinfo");
     searchParameters.set("iiprop", "url");
-    searchParameters.set("iiurlwidth", "800");
+    searchParameters.set("iiurlwidth", width);
     searchParameters.set("format", "json");
     searchParameters.set("origin", "*");
 
@@ -214,12 +211,21 @@ async function getCityImage(city, country) {
         const pages = Object.values(data.query?.pages || {}).sort((a, b) => a.index - b.index);
         for (const page of pages) {
             const thumbnail = page.imageinfo?.[0]?.thumburl;
-            if (thumbnail && page.title.toLowerCase().includes(city.toLowerCase())) {
-                return { url: thumbnail, credit: "", creditUrl: "" };
+            if (thumbnail && page.title.toLowerCase().includes(name.toLowerCase())) {
+                return thumbnail;
             }
         }
     } catch (error) {
-        console.warn("Could not load a city photo from Wikimedia.", error);
+        console.warn(`Could not load a photo for ${name} from Wikimedia Commons.`, error);
+    }
+    return "";
+}
+
+// Finds a photo for the destination: Commons first, then Unsplash, then a placeholder.
+async function getCityImage(city, country) {
+    const thumbnail = await getCommonsImage(city, country, "800");
+    if (thumbnail) {
+        return { url: thumbnail, credit: "", creditUrl: "" };
     }
 
     const unsplashImage = await getUnsplashImage(`${city} ${country}`.trim());
@@ -277,32 +283,22 @@ async function loadPlaces(latitude, longitude, city, country) {
 
         const placeCards = document.createElement("div");
         placeCards.className = "place-cards";
-        let visibleCount = 0;
-
-        // Loop through places and fetch the image BEFORE building the card
-        for (let i = 0; i < data.places.length; i++) {
-            const place = data.places[i];
-
-            // Fetch the image
-            const imageUrl = await getPlaceImage(place.name, city, country);
-
-            // If no image was found, skip this place entirely
-            if (!imageUrl) {
-                continue;
-            }
-
-            visibleCount++;
-
-            // Build the card
+        for (const place of data.places) {
             const card = document.createElement("article");
             card.className = "place-card";
 
-            // Add the image directly
-            const placeImage = document.createElement("img");
-            placeImage.className = "place-image";
-            placeImage.src = imageUrl;
-            placeImage.alt = `Photo of ${place.name}`;
-            card.appendChild(placeImage);
+            const placeholder = document.createElement("div");
+            placeholder.className = "place-image-unavailable";
+            placeholder.textContent = "Photo unavailable";
+            card.appendChild(placeholder);
+            getCommonsImage(place.name, `${city} ${country}`.trim(), "500").then(url => {
+                if (!url) return;
+                const image = document.createElement("img");
+                image.className = "place-image";
+                image.alt = `Photo of ${place.name}`;
+                image.onload = () => placeholder.replaceWith(image);
+                image.src = url;
+            });
 
             const placeName = document.createElement("h3");
             placeName.textContent = place.name;
@@ -340,52 +336,12 @@ async function loadPlaces(latitude, longitude, city, country) {
             placeCards.appendChild(card);
         }
 
-        // Check if any places survived the image filter
-        if (visibleCount === 0) {
-            placesBox.textContent = "No nearby places with available photos were found.";
-            return;
-        }
-
         placesBox.appendChild(placeCards);
 
     } catch (error) {
         console.error(error);
         placesBox.textContent = "Nearby places could not be loaded right now. Please try again later.";
     }
-}
-
-// Finds a Wikimedia photo for a nearby place.
-async function getPlaceImage(placeName, city, country) {
-    const searchParameters = new URLSearchParams();
-    searchParameters.set("action", "query");
-    searchParameters.set("generator", "search");
-    searchParameters.set("gsrsearch", `${placeName} ${city} ${country}`.trim());
-    searchParameters.set("gsrlimit", "3");
-    searchParameters.set("prop", "pageimages");
-    searchParameters.set("pithumbsize", "500");
-    searchParameters.set("format", "json");
-    searchParameters.set("origin", "*");
-
-    try {
-        const response = await fetch(`${WIKIMEDIA_API}?${searchParameters}`);
-        if (!response.ok) {
-            throw new Error("Wikimedia photo search failed.");
-        }
-
-        const data = await response.json();
-        if (data.query && data.query.pages) {
-            const pages = data.query.pages;
-            for (const pageId in pages) {
-                if (pages[pageId].thumbnail && pages[pageId].thumbnail.source) {
-                    return pages[pageId].thumbnail.source;
-                }
-            }
-        }
-    } catch (error) {
-        console.warn(`Could not load a photo for ${placeName}.`, error);
-    }
-
-    return "";
 }
 
 // Creates a simple placeholder image shown when no suitable photo is available.
