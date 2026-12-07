@@ -3,10 +3,8 @@
 // and the check-in / check-out form for hotels.
 
 import { apiConfig } from "./modules/config.js";
+import { getPlacePhoto, setUnsplashCredit } from "./modules/place-photos.js";
 
-const UNSPLASH_API = apiConfig.unsplashUrl;
-const UNSPLASH_KEY = apiConfig.unsplashKey;
-const WIKIMEDIA_API = "https://commons.wikimedia.org/w/api.php";
 const GEOAPIFY_KEY = apiConfig.geoapifyKey;
 const GEOAPIFY_TILE_URL = apiConfig.geoapifyTileUrl;
 
@@ -116,92 +114,11 @@ async function loadPlacePhoto() {
     const context = (photoBox.dataset.context || "").trim();
     if (!name) return;
 
-    // 1. Try Wikimedia first
-    let photo = await getWikimediaImage(name, context);
-
-    // 2. If Wikimedia failed, try Unsplash!
-    if (!photo) {
-        photo = await getUnsplashImage(`${name} ${context}`.trim());
-    }
-
-    // 3. Show the photo if we got one
+    const photo = await getPlacePhoto(name, context, "600", apiConfig.unsplashAvailable);
     if (photo) {
         renderPlacePhoto(photo, name);
     }
 }
-
-async function getUnsplashImage(query) {
-    if (!UNSPLASH_KEY) return null;
-    try {
-        const response = await fetch(`/api/unsplash?query=${encodeURIComponent(query)}`);
-        if (!response.ok) return null;
-        const data = await response.json();
-        if (!data.url) return null;
-        return {
-            url: data.url,
-            creditText: data.credit ? `Photo by ${data.credit} on Unsplash` : ""
-        };
-    } catch (error) {
-        console.warn("Could not load an Unsplash photo.", error);
-        return null;
-    }
-}
-
-
-// Finds a Commons photo for the place. Only accepts a result whose file title
-// contains the place's name (case-insensitive); anything else is a wrong photo,
-// and a wrong photo is worse than no photo.
-async function getWikimediaImage(name, context) {
-    const searchText = `${name} ${context}`.trim();
-    const searchParameters = new URLSearchParams();
-    searchParameters.set("action", "query");
-    searchParameters.set("generator", "search");
-    searchParameters.set("gsrsearch", searchText);
-    searchParameters.set("gsrnamespace", "6");
-    searchParameters.set("gsrlimit", "5");
-    searchParameters.set("prop", "imageinfo");
-    searchParameters.set("iiprop", "url");
-    searchParameters.set("iiurlwidth", "600");
-    searchParameters.set("format", "json");
-    searchParameters.set("origin", "*");
-
-    try {
-        const response = await fetch(`${WIKIMEDIA_API}?${searchParameters}`);
-        if (!response.ok) {
-            return null;
-        }
-        const data = await response.json();
-        const pages = data.query && data.query.pages;
-        if (!pages) {
-            return null;
-        }
-
-        // Wikimedia's result order is not relevance order. Sort by the "index"
-        // field, which is the search rank, before picking the best match.
-        const ranked = Object.values(pages)
-            .filter(page => typeof page.index === "number")
-            .sort((a, b) => a.index - b.index);
-
-        const wantedName = name.toLowerCase();
-        for (const page of ranked) {
-            const title = typeof page.title === "string" ? page.title : "";
-            if (!title.toLowerCase().includes(wantedName)) {
-                continue;
-            }
-            const thumbnail = page.imageinfo?.[0]?.thumburl;
-            if (thumbnail) {
-                return {
-                    url: thumbnail,
-                    creditText: "Photo: Wikimedia Commons"
-                };
-            }
-        }
-    } catch (error) {
-        console.warn(`Could not load a photo for ${name}.`, error);
-    }
-    return null;
-}
-
 
 // Puts the photo in the page with its credit.
 function renderPlacePhoto(photo, name) {
@@ -233,6 +150,7 @@ function renderPlacePhoto(photo, name) {
     photoBox.replaceChildren(image);
     if (photoCredit) {
         photoCredit.textContent = photo.creditText || "";
+        setUnsplashCredit(photoCredit, photo);
     }
 }
 

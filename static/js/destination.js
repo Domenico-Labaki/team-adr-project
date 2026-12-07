@@ -4,6 +4,7 @@
 import { apiConfig } from "./modules/config.js";
 import { getCommonsImage } from "./modules/commons.js";
 import { showMap } from "./modules/map.js";
+import { getPlacePhoto, getUnsplashImage, setUnsplashCredit } from "./modules/place-photos.js";
 
 const forecastBox = document.getElementById("forecast-data");
 
@@ -203,30 +204,6 @@ async function getCityImage(city, country) {
     return { url: makePlaceholder(), credit: "", creditUrl: "" };
 }
 
-// Asks our own server for an Unsplash photo (the API key stays on the server).
-async function getUnsplashImage(query) {
-    try {
-        const response = await fetch(`/api/unsplash?query=${encodeURIComponent(query)}`);
-        if (!response.ok) {
-            return null;
-        }
-
-        const data = await response.json();
-        if (!data.url) {
-            return null;
-        }
-
-        return {
-            url: data.url,
-            credit: data.credit || "",
-            creditUrl: data.creditUrl || ""
-        };
-    } catch (error) {
-        console.warn("Could not load an Unsplash photo.", error);
-        return null;
-    }
-}
-
 // Requests nearby places and builds their cards.
 async function loadPlaces(latitude, longitude, city, country) {
     const placesBox = document.getElementById("places-list");
@@ -258,13 +235,21 @@ async function loadPlaces(latitude, longitude, city, country) {
             placeholder.className = "place-image-unavailable";
             placeholder.textContent = "Photo unavailable";
             card.appendChild(placeholder);
-            getCommonsImage(place.name, `${city} ${country}`.trim(), "500").then(url => {
-                if (!url) return;
+            getPlacePhoto(place.name, `${city} ${country}`.trim(), "500", apiConfig.unsplashAvailable).then(photo => {
+                if (!photo) return;
                 const image = document.createElement("img");
                 image.className = "place-image";
                 image.alt = `Photo of ${place.name}`;
-                image.onload = () => placeholder.replaceWith(image);
-                image.src = url;
+                image.onload = () => {
+                    placeholder.replaceWith(image);
+                    if (photo.credit && photo.creditUrl) {
+                        const credit = document.createElement("p");
+                        credit.className = "photo-credit";
+                        setUnsplashCredit(credit, photo);
+                        if (credit.hasChildNodes()) image.after(credit);
+                    }
+                };
+                image.src = photo.url;
             });
 
             const placeName = document.createElement("h3");
@@ -382,33 +367,11 @@ function displayWeather(forecast, image) {
 
     weatherInfo.appendChild(weatherDetails);
 
-    // Unsplash requires crediting the photographer and Unsplash
     if (image.credit && image.creditUrl) {
-        const photoCredit = document.createElement("p");
-        photoCredit.className = "photo-credit";
-
-        const photographerUrl = new URL(image.creditUrl);
-        photographerUrl.searchParams.set("utm_source", "destination_app");
-        photographerUrl.searchParams.set("utm_medium", "referral");
-
-        const photographerLink = document.createElement("a");
-        photographerLink.href = photographerUrl.href;
-        photographerLink.target = "_blank";
-        photographerLink.rel = "noopener";
-        photographerLink.textContent = image.credit;
-
-        const unsplashLink = document.createElement("a");
-        unsplashLink.href = "https://unsplash.com/?utm_source=destination_app&utm_medium=referral";
-        unsplashLink.target = "_blank";
-        unsplashLink.rel = "noopener";
-        unsplashLink.textContent = "Unsplash";
-
-        photoCredit.appendChild(document.createTextNode("Photo by "));
-        // createTextNode lets you create a piece of text (like "Photo by ") without using any HTML tags. It's the safest way to insert text because it automatically escapes HTML, preventing hackers from injecting malicious scripts (XSS attacks).
-        photoCredit.appendChild(photographerLink);
-        photoCredit.appendChild(document.createTextNode(" on "));
-        photoCredit.appendChild(unsplashLink);
-        weatherInfo.appendChild(photoCredit);
+        const credit = document.createElement("p");
+        credit.className = "photo-credit";
+        setUnsplashCredit(credit, image);
+        if (credit.hasChildNodes()) weatherInfo.appendChild(credit);
     }
 
     summary.appendChild(weatherInfo);

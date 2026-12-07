@@ -1446,6 +1446,7 @@ def search():
         "geocodingUrl": app.config["GEOCODING_API_URL"],
         "forecastUrl": app.config["FORECAST_API_URL"],
         "wikimediaUrl": app.config["WIKIMEDIA_API_URL"],
+        "unsplashAvailable": bool(app.config["UNSPLASH_ACCESS_KEY"]),
     }
     user = get_current_user()
     can_feature_destination = user is not None and user.role == "admin"
@@ -1612,9 +1613,7 @@ def place_page(provider, place_id):
         public_api_config={
             "geoapifyKey": app.config["GEOAPIFY_API_KEY"],
             "geoapifyTileUrl": app.config["GEOAPIFY_TILE_URL"],
-            "wikimediaUrl": app.config["WIKIMEDIA_API_URL"],
-            "unsplashUrl": app.config["UNSPLASH_API_URL"],
-            "unsplashKey": app.config["UNSPLASH_ACCESS_KEY"],
+            "unsplashAvailable": bool(app.config["UNSPLASH_ACCESS_KEY"]),
         },
     )
 

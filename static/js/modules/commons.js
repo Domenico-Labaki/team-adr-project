@@ -1,12 +1,12 @@
 const COMMONS_API = "https://commons.wikimedia.org/w/api.php";
 
-export async function getCommonsImage(name, context, width) {
+export async function getCommonsImage(name, context, width, limit = "3") {
     const searchParameters = new URLSearchParams();
     searchParameters.set("action", "query");
     searchParameters.set("generator", "search");
     searchParameters.set("gsrsearch", `${name} ${context} filetype:bitmap`);
     searchParameters.set("gsrnamespace", "6");
-    searchParameters.set("gsrlimit", "3");
+    searchParameters.set("gsrlimit", limit);
     searchParameters.set("prop", "imageinfo");
     searchParameters.set("iiprop", "url");
     searchParameters.set("iiurlwidth", width);
@@ -23,7 +23,7 @@ export async function getCommonsImage(name, context, width) {
         const pages = Object.values(data.query?.pages || {}).sort((a, b) => a.index - b.index);
         for (const page of pages) {
             const thumbnail = page.imageinfo?.[0]?.thumburl;
-            if (thumbnail && page.title.toLowerCase().includes(name.toLowerCase())) {
+            if (thumbnail && page.title?.toLowerCase().includes(name.toLowerCase())) {
                 return thumbnail;
             }
         }
