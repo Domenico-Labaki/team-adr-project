@@ -6,7 +6,7 @@ import { apiConfig } from "./modules/config.js";
 
 const UNSPLASH_API = apiConfig.unsplashUrl;
 const UNSPLASH_KEY = apiConfig.unsplashKey;
-const WIKIMEDIA_API = apiConfig.wikimediaUrl;
+const WIKIMEDIA_API = "https://commons.wikimedia.org/w/api.php";
 const GEOAPIFY_KEY = apiConfig.geoapifyKey;
 const GEOAPIFY_TILE_URL = apiConfig.geoapifyTileUrl;
 
@@ -148,7 +148,7 @@ async function getUnsplashImage(query) {
 }
 
 
-// Finds a Wikimedia photo for the place. Only accepts a result whose page title
+// Finds a Commons photo for the place. Only accepts a result whose file title
 // contains the place's name (case-insensitive); anything else is a wrong photo,
 // and a wrong photo is worse than no photo.
 async function getWikimediaImage(name, context) {
@@ -157,9 +157,11 @@ async function getWikimediaImage(name, context) {
     searchParameters.set("action", "query");
     searchParameters.set("generator", "search");
     searchParameters.set("gsrsearch", searchText);
+    searchParameters.set("gsrnamespace", "6");
     searchParameters.set("gsrlimit", "5");
-    searchParameters.set("prop", "pageimages");
-    searchParameters.set("pithumbsize", "600");
+    searchParameters.set("prop", "imageinfo");
+    searchParameters.set("iiprop", "url");
+    searchParameters.set("iiurlwidth", "600");
     searchParameters.set("format", "json");
     searchParameters.set("origin", "*");
 
@@ -186,10 +188,11 @@ async function getWikimediaImage(name, context) {
             if (!title.toLowerCase().includes(wantedName)) {
                 continue;
             }
-            if (page.thumbnail && page.thumbnail.source) {
+            const thumbnail = page.imageinfo?.[0]?.thumburl;
+            if (thumbnail) {
                 return {
-                    url: page.thumbnail.source,
-                    creditText: "Photo: Wikipedia / Wikimedia Commons"
+                    url: thumbnail,
+                    creditText: "Photo: Wikimedia Commons"
                 };
             }
         }
