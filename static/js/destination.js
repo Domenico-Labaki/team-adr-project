@@ -2,13 +2,14 @@
 // gets the forecast and photo, and displays them with the map.
 
 import { apiConfig } from "./modules/config.js";
+import { getCommonsImage } from "./modules/commons.js";
 import { showMap } from "./modules/map.js";
+import { getPlacePhoto, getUnsplashImage, setUnsplashCredit } from "./modules/place-photos.js";
 
 const forecastBox = document.getElementById("forecast-data");
 
 const GEOCODING_API = apiConfig.geocodingUrl;
 const FORECAST_API = apiConfig.forecastUrl;
-const WIKIMEDIA_API = apiConfig.wikimediaUrl;
 
 const countryCodes = {
     us: "US",
@@ -61,8 +62,7 @@ async function BuildPage() {
         loadPlaces(
             forecast.location.lat,
             forecast.location.lon,
-            forecast.location.city,
-            forecast.location.country
+            forecast.location.city
         );
         const image = await getCityImage(forecast.location.city, forecast.location.country);
         displayWeather(forecast, image);
@@ -188,37 +188,11 @@ async function updateFeatureButton(location) {
     }
 }
 
-// Finds a photo for the destination: Wikimedia first, then Unsplash, then a placeholder.
-// Returns an object with the image url and optional photographer credit.
+// Finds a photo for the destination: Commons first, then Unsplash, then a placeholder.
 async function getCityImage(city, country) {
-    let searchText = `${city} ${country} landmark attraction`;
-    const searchParameters = new URLSearchParams();
-    searchParameters.set("action", "query");
-    searchParameters.set("generator", "search");
-    searchParameters.set("gsrsearch", searchText);
-    searchParameters.set("gsrlimit", "3");
-    searchParameters.set("prop", "pageimages");
-    searchParameters.set("pithumbsize", "800");
-    searchParameters.set("format", "json");
-    searchParameters.set("origin", "*");
-
-    try {
-        const response = await fetch(`${WIKIMEDIA_API}?${searchParameters}`);
-        if (!response.ok) {
-            throw new Error("Wikimedia request failed.");
-        }
-
-        const data = await response.json();
-        if (data.query && data.query.pages) {
-            const pages = data.query.pages;
-            for (const pageId in pages) {
-                if (pages[pageId].thumbnail && pages[pageId].thumbnail.source) {
-                    return { url: pages[pageId].thumbnail.source, credit: "", creditUrl: "" };
-                }
-            }
-        }
-    } catch (error) {
-        console.warn("Could not load a city photo from Wikimedia.", error);
+    const thumbnail = await getCommonsImage(city, country, "800");
+    if (thumbnail) {
+        return { url: thumbnail, credit: "", creditUrl: "" };
     }
 
     const unsplashImage = await getUnsplashImage(`${city} ${country}`.trim());
@@ -229,32 +203,8 @@ async function getCityImage(city, country) {
     return { url: makePlaceholder(), credit: "", creditUrl: "" };
 }
 
-// Asks our own server for an Unsplash photo (the API key stays on the server).
-async function getUnsplashImage(query) {
-    try {
-        const response = await fetch(`/api/unsplash?query=${encodeURIComponent(query)}`);
-        if (!response.ok) {
-            return null;
-        }
-
-        const data = await response.json();
-        if (!data.url) {
-            return null;
-        }
-
-        return {
-            url: data.url,
-            credit: data.credit || "",
-            creditUrl: data.creditUrl || ""
-        };
-    } catch (error) {
-        console.warn("Could not load an Unsplash photo.", error);
-        return null;
-    }
-}
-
 // Requests nearby places and builds their cards.
-async function loadPlaces(latitude, longitude, city, country) {
+async function loadPlaces(latitude, longitude, city) {
     const placesBox = document.getElementById("places-list");
     if (!placesBox) return;
 
@@ -276,32 +226,34 @@ async function loadPlaces(latitude, longitude, city, country) {
 
         const placeCards = document.createElement("div");
         placeCards.className = "place-cards";
-        let visibleCount = 0;
-
-        // Loop through places and fetch the image BEFORE building the card
-        for (let i = 0; i < data.places.length; i++) {
-            const place = data.places[i];
-
-            // Fetch the image
-            const imageUrl = await getPlaceImage(place.name, city, country);
-
-            // If no image was found, skip this place entirely
-            if (!imageUrl) {
-                continue;
-            }
-
-            visibleCount++;
-
-            // Build the card
+        for (const place of data.places) {
             const card = document.createElement("article");
             card.className = "place-card";
 
-            // Add the image directly
-            const placeImage = document.createElement("img");
-            placeImage.className = "place-image";
-            placeImage.src = imageUrl;
-            placeImage.alt = `Photo of ${place.name}`;
-            card.appendChild(placeImage);
+            const placeholder = document.createElement("div");
+            placeholder.className = "place-image-unavailable";
+            placeholder.textContent = "Photo unavailable";
+            card.appendChild(placeholder);
+            const photoContext = place.photo_context || place.city || city;
+            const existingPhoto = place.photo ? { url: place.photo, creditText: place.photo_credit } : null;
+            const lookup = existingPhoto || getPlacePhoto(place.name, photoContext, "500", apiConfig);
+            Promise.resolve(lookup).then(photo => {
+                if (!photo) return;
+                const image = document.createElement("img");
+                image.className = "place-image";
+                image.alt = `Photo of ${place.name}`;
+                image.onload = () => {
+                    placeholder.replaceWith(image);
+                    if (photo.creditText || photo.credit) {
+                        const credit = document.createElement("p");
+                        credit.className = "photo-credit";
+                        credit.textContent = photo.creditText || "";
+                        setUnsplashCredit(credit, photo);
+                        if (credit.hasChildNodes()) image.after(credit);
+                    }
+                };
+                image.src = photo.url;
+            });
 
             const placeName = document.createElement("h3");
             placeName.textContent = place.name;
@@ -339,52 +291,12 @@ async function loadPlaces(latitude, longitude, city, country) {
             placeCards.appendChild(card);
         }
 
-        // Check if any places survived the image filter
-        if (visibleCount === 0) {
-            placesBox.textContent = "No nearby places with available photos were found.";
-            return;
-        }
-
         placesBox.appendChild(placeCards);
 
     } catch (error) {
         console.error(error);
         placesBox.textContent = "Nearby places could not be loaded right now. Please try again later.";
     }
-}
-
-// Finds a Wikimedia photo for a nearby place.
-async function getPlaceImage(placeName, city, country) {
-    const searchParameters = new URLSearchParams();
-    searchParameters.set("action", "query");
-    searchParameters.set("generator", "search");
-    searchParameters.set("gsrsearch", `${placeName} ${city} ${country}`.trim());
-    searchParameters.set("gsrlimit", "3");
-    searchParameters.set("prop", "pageimages");
-    searchParameters.set("pithumbsize", "500");
-    searchParameters.set("format", "json");
-    searchParameters.set("origin", "*");
-
-    try {
-        const response = await fetch(`${WIKIMEDIA_API}?${searchParameters}`);
-        if (!response.ok) {
-            throw new Error("Wikimedia photo search failed.");
-        }
-
-        const data = await response.json();
-        if (data.query && data.query.pages) {
-            const pages = data.query.pages;
-            for (const pageId in pages) {
-                if (pages[pageId].thumbnail && pages[pageId].thumbnail.source) {
-                    return pages[pageId].thumbnail.source;
-                }
-            }
-        }
-    } catch (error) {
-        console.warn(`Could not load a photo for ${placeName}.`, error);
-    }
-
-    return "";
 }
 
 // Creates a simple placeholder image shown when no suitable photo is available.
@@ -458,33 +370,11 @@ function displayWeather(forecast, image) {
 
     weatherInfo.appendChild(weatherDetails);
 
-    // Unsplash requires crediting the photographer and Unsplash
     if (image.credit && image.creditUrl) {
-        const photoCredit = document.createElement("p");
-        photoCredit.className = "photo-credit";
-
-        const photographerUrl = new URL(image.creditUrl);
-        photographerUrl.searchParams.set("utm_source", "destination_app");
-        photographerUrl.searchParams.set("utm_medium", "referral");
-
-        const photographerLink = document.createElement("a");
-        photographerLink.href = photographerUrl.href;
-        photographerLink.target = "_blank";
-        photographerLink.rel = "noopener";
-        photographerLink.textContent = image.credit;
-
-        const unsplashLink = document.createElement("a");
-        unsplashLink.href = "https://unsplash.com/?utm_source=destination_app&utm_medium=referral";
-        unsplashLink.target = "_blank";
-        unsplashLink.rel = "noopener";
-        unsplashLink.textContent = "Unsplash";
-
-        photoCredit.appendChild(document.createTextNode("Photo by "));
-        // createTextNode lets you create a piece of text (like "Photo by ") without using any HTML tags. It's the safest way to insert text because it automatically escapes HTML, preventing hackers from injecting malicious scripts (XSS attacks).
-        photoCredit.appendChild(photographerLink);
-        photoCredit.appendChild(document.createTextNode(" on "));
-        photoCredit.appendChild(unsplashLink);
-        weatherInfo.appendChild(photoCredit);
+        const credit = document.createElement("p");
+        credit.className = "photo-credit";
+        setUnsplashCredit(credit, image);
+        if (credit.hasChildNodes()) weatherInfo.appendChild(credit);
     }
 
     summary.appendChild(weatherInfo);

@@ -1446,6 +1446,7 @@ def search():
         "geocodingUrl": app.config["GEOCODING_API_URL"],
         "forecastUrl": app.config["FORECAST_API_URL"],
         "wikimediaUrl": app.config["WIKIMEDIA_API_URL"],
+        "unsplashAvailable": bool(app.config["UNSPLASH_ACCESS_KEY"]),
     }
     user = get_current_user()
     can_feature_destination = user is not None and user.role == "admin"
@@ -1550,6 +1551,12 @@ def unsplash_api():
     try:
         photo = fetch_unsplash_photo(query.lower())
     except (requests.RequestException, KeyError, ValueError) as error:
+        upstream = error.response if isinstance(error, requests.HTTPError) else None
+        if upstream is not None and (
+            upstream.status_code == 429
+            or (upstream.status_code == 403 and upstream.headers.get("X-Ratelimit-Remaining") == "0")
+        ):
+            return jsonify({"error": "Unsplash rate limit reached."}), 429
         app.logger.warning("Unsplash request failed: %s", type(error).__name__)
         return jsonify({"error": "Photos are temporarily unavailable."}), 502
 
@@ -1613,8 +1620,7 @@ def place_page(provider, place_id):
             "geoapifyKey": app.config["GEOAPIFY_API_KEY"],
             "geoapifyTileUrl": app.config["GEOAPIFY_TILE_URL"],
             "wikimediaUrl": app.config["WIKIMEDIA_API_URL"],
-            "unsplashUrl": app.config["UNSPLASH_API_URL"],
-            "unsplashKey": app.config["UNSPLASH_ACCESS_KEY"],
+            "unsplashAvailable": bool(app.config["UNSPLASH_ACCESS_KEY"]),
         },
     )
 

@@ -25,7 +25,7 @@
             {% endif %}
         </header>
         <figure class="place-figure">
-            <div id="place-photo" class="place-photo" data-name="{{ place.name }}" data-context="{{ place.city or city }}">
+            <div id="place-photo" class="place-photo" data-name="{{ place.name }}" data-context="{{ place.photo_context or place.city or city }}">
                 {% if place.photo %}
                 <img class="place-photo-img" src="{{ place.photo }}" alt="Photo of {{ place.name }}" loading="lazy">
                 {% else %}

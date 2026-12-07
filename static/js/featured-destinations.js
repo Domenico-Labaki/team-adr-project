@@ -1,6 +1,5 @@
-import { apiConfig } from "./modules/config.js";
+import { getCommonsImage } from "./modules/commons.js";
 
-const WIKIMEDIA_API = apiConfig.wikimediaUrl;
 const featuredGrid = document.getElementById("featured-grid");
 
 function initFeaturedNavigation() {
@@ -77,48 +76,13 @@ async function loadFeaturedPhotos() {
     }
 }
 
-// Finds a photo for one city: Wikimedia first, Unsplash second.
+// Finds a photo for one city: Commons first, Unsplash second.
 async function getCityImage(city, country) {
-    const wikimediaImage = await getWikimediaImage(city, country);
-    if (wikimediaImage) {
-        return wikimediaImage;
+    const thumbnail = await getCommonsImage(city, country, "600");
+    if (thumbnail) {
+        return { url: thumbnail, creditText: "Photo: Wikimedia Commons", creditUrl: "" };
     }
     return getUnsplashImage(city, country);
-}
-
-async function getWikimediaImage(city, country) {
-    const searchParameters = new URLSearchParams();
-    searchParameters.set("action", "query");
-    searchParameters.set("generator", "search");
-    searchParameters.set("gsrsearch", `${city} ${country} landmark attraction`.trim());
-    searchParameters.set("gsrlimit", "3");
-    searchParameters.set("prop", "pageimages");
-    searchParameters.set("pithumbsize", "600");
-    searchParameters.set("format", "json");
-    searchParameters.set("origin", "*");
-    try {
-        const response = await fetch(`${WIKIMEDIA_API}?${searchParameters}`);
-        if (!response.ok) {
-            return null;
-        }
-        const data = await response.json();
-        if (!data.query || !data.query.pages) {
-            return null;
-        }
-        for (const pageId in data.query.pages) {
-            const page = data.query.pages[pageId];
-            if (page.thumbnail && page.thumbnail.source) {
-                return {
-                    url: page.thumbnail.source,
-                    creditText: "Photo: Wikipedia / Wikimedia Commons",
-                    creditUrl: ""
-                };
-            }
-        }
-    } catch (error) {
-        console.warn(`Could not load a Wikimedia photo for ${city}.`, error);
-    }
-    return null;
 }
 
 // Use the same server-side Unsplash endpoint as the place and results pages.
